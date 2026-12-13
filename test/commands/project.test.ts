@@ -173,6 +173,37 @@ describe("projectCommand", () => {
       expect(out).not.toContain("truncated");
     });
 
+    it("inlines milestones in sort order with a count", async () => {
+      mockedGql.mockResolvedValue({
+        project: {
+          name: "Q3 Launch",
+          state: "started",
+          progress: 0.5,
+          lead: null,
+          teams: { nodes: [] },
+          startDate: null,
+          targetDate: null,
+          url: "u",
+          description: "",
+          updatedAt: "2026-07-01T00:00:00.000Z",
+          projectMilestones: {
+            nodes: [
+              { name: "GA", status: "unstarted", progress: 0, targetDate: null, sortOrder: 2 },
+              { name: "Beta", status: "next", progress: 0.25, targetDate: "2026-08-15", sortOrder: 1 },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      });
+
+      const out = await projectCommand(["view", "Q3 Launch"], ctx);
+
+      expect(out).toContain("milestones: 2");
+      expect(out).toMatch(/milestones\[2\]/);
+      expect(out.indexOf("Beta,next")).toBeLessThan(out.indexOf("GA,unstarted"));
+      expect(out).toContain("milestone list --project 'Q3 Launch'");
+    });
+
     it("throws when the positional name is missing", async () => {
       await expect(projectCommand(["view"], ctx)).rejects.toThrow(AxiError);
     });

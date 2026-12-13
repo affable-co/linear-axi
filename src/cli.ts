@@ -7,6 +7,7 @@ import { resolveContext, type LinearContext } from "./context.js";
 import { homeCommand } from "./commands/home.js";
 import { issueCommand, ISSUE_HELP } from "./commands/issue.js";
 import { projectCommand, PROJECT_HELP } from "./commands/project.js";
+import { milestoneCommand, MILESTONE_HELP } from "./commands/milestone.js";
 import { cycleCommand, CYCLE_HELP } from "./commands/cycle.js";
 import { teamCommand, TEAM_HELP } from "./commands/team.js";
 import { stateCommand, STATE_HELP } from "./commands/state.js";
@@ -30,8 +31,8 @@ type MainOptions = {
 };
 
 export const TOP_HELP = `usage: linear-axi [command] [args] [flags]
-commands[14]:
-  (none)=dashboard, issue, project, cycle, team, state, label, user, doc, search, api, auth, setup
+commands[15]:
+  (none)=dashboard, issue, project, milestone, cycle, team, state, label, user, doc, search, api, auth, setup
 flags[3]:
   --team <key|name> (after command; else LINEAR_TEAM env, .linear.toml team_id, or git branch), --help, -v/-V/--version
 examples:
@@ -47,6 +48,7 @@ examples:
 const COMMAND_HELP: Record<string, string> = {
   issue: ISSUE_HELP,
   project: PROJECT_HELP,
+  milestone: MILESTONE_HELP,
   cycle: CYCLE_HELP,
   team: TEAM_HELP,
   state: STATE_HELP,
@@ -64,6 +66,7 @@ type CommandFn = (args: string[], ctx?: LinearContext) => Promise<string>;
 const COMMANDS: Record<string, CommandFn> = {
   issue: withTeamContext(issueCommand),
   project: withTeamContext(projectCommand),
+  milestone: withTeamContext(milestoneCommand),
   cycle: withTeamContext(cycleCommand),
   team: withTeamContext(teamCommand),
   state: withTeamContext(stateCommand),

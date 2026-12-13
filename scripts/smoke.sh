@@ -50,7 +50,17 @@ if [ -n "$ISSUE" ]; then
 fi
 run "project list" project list --limit 5
 PROJECT=$($BIN project list --limit 1 | sed -n 's/^  \([^,]*\),.*/\1/p' | head -1 | tr -d '"')
-[ -n "$PROJECT" ] && run "project view" project view "$PROJECT"
+if [ -n "$PROJECT" ]; then
+  run "project view" project view "$PROJECT"
+  run "milestone list" milestone list --project "$PROJECT" --fields id
+  run "issue list by milestone none" issue list --project "$PROJECT" --milestone none --limit 3 --fields milestone
+  MILESTONE=$($BIN milestone list --project "$PROJECT" | sed -n 's/^  \([^,]*\),.*/\1/p' | head -1 | tr -d '"')
+  if [ -n "$MILESTONE" ]; then
+    echo "(using milestone: $MILESTONE)"
+    run "milestone view" milestone view "$MILESTONE" --project "$PROJECT"
+    run "issue list by milestone" issue list --project "$PROJECT" --milestone "$MILESTONE" --limit 3
+  fi
+fi
 run "cycle list" cycle list --team "$TEAM"
 run "cycle view current" cycle view current --team "$TEAM"
 run "doc list" doc list --limit 5

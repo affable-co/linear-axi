@@ -37,6 +37,8 @@ Never prompt interactively.
 - Teams: key (`ENG`), name, or UUID — case-insensitive
 - States/labels/projects/cycles: name (case-insensitive) or UUID; cycles also
   accept `current`/`next`/`previous`
+- Milestones: name (case-insensitive) within one project, or UUID; duplicate names
+  in a project fail as ambiguous with ids inlined
 - Users: `me`, email, display name, or UUID
 - Relative dates: `2w`, `3d`, `1m` → ISO 8601 durations (`-P2W`) for API filters
 
@@ -44,7 +46,7 @@ Never prompt interactively.
 
 ```
 linear-axi                      # home: bin, description, viewer, teams, my active issues, help[]
-linear-axi issue list           # --team --assignee --state --label --project --parent --cycle
+linear-axi issue list           # --team --assignee --state --label --project --milestone --parent --cycle
                                 # --priority --query --updated-since --limit --fields --sort
                                 # --parent <id|none> (direct children; none = top-level)
                                 # --fields may include blocked_by/blocks/relates_to/duplicate_of
@@ -52,9 +54,10 @@ linear-axi issue view <id>      # truncated body + aggregates (comments, attachm
                                 # blocked_by / blocks / relates_to / duplicate_of)
                                 # --full --comments
 linear-axi issue create         # --team --title [--body|stdin] --assignee --state --label
-                                # --priority --project --parent --estimate --due
+                                # --priority --project --milestone --parent --estimate --due
                                 # --blocked-by --blocks --relates-to --duplicate-of
 linear-axi issue update <id>    # same axes; --label / relation flags support +add / -remove
+                                # moving projects with a milestone needs --milestone <name|none>
 linear-axi issue close <id>     # idempotent; → first completed-type state; --cancel for canceled
 linear-axi issue reopen <id>    # idempotent
 linear-axi issue comment <id>   # --body | stdin; --reply-to <comment-id>
@@ -64,6 +67,8 @@ linear-axi issue branch <id>    # print branch name only
 linear-axi search <text>        # full-text issue search
 linear-axi project list|view    # progress aggregate inline: "12/30 done, 5 in progress"
 linear-axi project create|update
+linear-axi milestone list|view  # --project (or ambient); status, progress, target, issue counts
+linear-axi milestone create|update  # create is idempotent by name; --target none clears
 linear-axi cycle list|view      # --team; scope/completed aggregates; current cycle highlighted
 linear-axi team list|view       # view includes states + labels + member count (kills 3 round trips)
 linear-axi state list --team

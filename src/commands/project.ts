@@ -165,6 +165,10 @@ async function viewProject(args: string[], ctx?: LinearContext): Promise<string>
       lead { displayName }
       teams { nodes { key } }
       startDate targetDate url description updatedAt
+      projectMilestones(first: 25) {
+        nodes { name status progress targetDate sortOrder }
+        pageInfo { hasNextPage }
+      }
     } }`,
     { id: resolved.id },
   );
@@ -188,10 +192,33 @@ async function viewProject(args: string[], ctx?: LinearContext): Promise<string>
     custom("description", (p) => (full ? (p.description ?? "") : truncateBody(p.description, 1200))),
   ];
 
-  return renderOutput([
-    renderDetail("project", project, schema),
-    renderHelp(getSuggestions({ domain: "project", action: "view", id: String(project["name"]), ctx })),
-  ]);
+  // Milestones inline (kills a round trip); `milestone list` has the full set.
+  const milestoneConn = project["projectMilestones"] as
+    | { nodes: Record<string, unknown>[]; pageInfo: { hasNextPage: boolean } }
+    | undefined;
+  const milestones = [...(milestoneConn?.nodes ?? [])].sort(
+    (a, b) => Number(a["sortOrder"] ?? 0) - Number(b["sortOrder"] ?? 0),
+  );
+  const moreMilestones = milestoneConn?.pageInfo.hasNextPage ?? false;
+  schema.splice(
+    schema.length - 1,
+    0,
+    custom("milestones", () => (moreMilestones ? `${milestones.length}+` : milestones.length)),
+  );
+
+  const blocks = [renderDetail("project", project, schema)];
+  if (milestones.length) {
+    blocks.push(
+      renderList("milestones", milestones, [
+        field("name"),
+        field("status"),
+        custom("progress", progressPercent),
+        custom("target", (m) => m.targetDate ?? "none"),
+      ]),
+    );
+  }
+  blocks.push(renderHelp(getSuggestions({ domain: "project", action: "view", id: String(project["name"]), ctx })));
+  return renderOutput(blocks);
 }
 
 // ---------------------------------------------------------------------------

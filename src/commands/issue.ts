@@ -8,13 +8,18 @@ import { parseFields, type ExtraFieldSpec } from "../fields.js";
 import { formatCountLine } from "../format.js";
 import { gqlQuery } from "../linear.js";
 import {
+  describeMilestoneOptions,
+  isUuid,
   normalizeIssueRef,
+  projectMilestones,
   resolveCycle,
   resolveLabel,
+  resolveMilestone,
   resolveProject,
   resolveState,
   resolveTeam,
   resolveUser,
+  type ResolvedRef,
   type ResolvedTeam,
 } from "../resolve.js";
 import {
@@ -28,7 +33,7 @@ import {
   type RelationFlag,
   type RelationSnapshot,
 } from "../relations.js";
-import { getSuggestions } from "../suggestions.js";
+import { getSuggestions, shellArg } from "../suggestions.js";
 import {
   custom,
   field,
@@ -48,10 +53,10 @@ import {
 export const ISSUE_HELP = `usage: linear-axi issue <subcommand> [args] [flags]
 subcommands[10]:
   list, view, create, update, close, reopen, comment, comments, start, branch
-list flags{12}: --assignee <me|email|name|none>, --state <name|type>, --label <name>, --project <name|none|any>, --parent <id|none> (direct children only; none = top-level), --cycle <current|next|previous|n|name>, --priority <urgent|high|medium|low|none>, --query <text>, --updated-since <2h|3d|2w|1m|ISO>, --limit <n> (default 25), --fields <a,b,c> (list only), --sort <updated|created>
+list flags{13}: --assignee <me|email|name|none>, --state <name|type>, --label <name>, --project <name|none|any>, --milestone <name|uuid|none>, --parent <id|none> (direct children only; none = top-level), --cycle <current|next|previous|n|name>, --priority <urgent|high|medium|low|none>, --query <text>, --updated-since <2h|3d|2w|1m|ISO>, --limit <n> (default 25), --fields <a,b,c> (list only), --sort <updated|created>
 view flags{2}: --full (untruncated description), --comments (include comment thread)
-create flags{14}: --title (required), --body/--body-file, --assignee, --state, --label (repeatable; must already exist), --priority, --project, --parent <id>, --estimate <n>, --due <YYYY-MM-DD>, --blocked-by <id>, --blocks <id>, --relates-to <id>, --duplicate-of <id> (relation flags repeatable)
-update flags{15}: --title, --body/--body-file, --assignee, --state, --label +<name>/-<name> (repeatable; bare adds; labels must already exist), --priority, --project, --cycle, --estimate, --due, --parent <id>, --blocked-by +<id>/-<id>, --blocks +<id>/-<id>, --relates-to +<id>/-<id>, --duplicate-of +<id>/-<id> (bare adds)
+create flags{15}: --title (required), --body/--body-file, --assignee, --state, --label (repeatable; must already exist), --priority, --project, --milestone <name|uuid>, --parent <id>, --estimate <n>, --due <YYYY-MM-DD>, --blocked-by <id>, --blocks <id>, --relates-to <id>, --duplicate-of <id> (relation flags repeatable)
+update flags{16}: --title, --body/--body-file, --assignee, --state, --label +<name>/-<name> (repeatable; bare adds; labels must already exist), --priority, --project, --milestone <name|uuid|none>, --cycle, --estimate, --due, --parent <id>, --blocked-by +<id>/-<id>, --blocks +<id>/-<id>, --relates-to +<id>/-<id>, --duplicate-of +<id>/-<id> (bare adds)
 close flags{1}: --cancel (use canceled state instead of completed)
 comment flags{3}: --body/--body-file (required), --reply-to <comment-id>
 start: assigns you, moves to started, creates/checks out the git branch
@@ -61,8 +66,10 @@ notes:
   --team <key|name> is accepted after every subcommand (see \`linear-axi --help\`).
   List/create --project falls back to LINEAR_PROJECT or .linear.toml project_id.
   On list, --project none means unassigned-to-project; --project any ignores the ambient default.
+  --milestone names resolve within the issue's project (list/create: --project or the ambient project; update: the new --project, else the issue's current project).
+  update refuses to move an issue that has a milestone to another project unless --milestone <name|none> says where it goes.
   On list, --parent <id> filters to direct children only (not recursive); --parent none means no parent.
-  Extra --fields for list: labels, project, cycle, priority, estimate, due, created, updated, url, creator, parent, team, blocked_by, blocks, relates_to, duplicate_of.
+  Extra --fields for list: labels, project, milestone, cycle, priority, estimate, due, created, updated, url, creator, parent, team, blocked_by, blocks, relates_to, duplicate_of.
   Unknown --label values fail with NOT_FOUND (create the label first via \`label create\`).
   Create/update echo the fields that were set (no follow-up view needed to verify).
 examples:
@@ -71,6 +78,7 @@ examples:
   linear-axi issue view ABC-123 --comments
   linear-axi issue create --team ENG --title "Fix login bug" --body-file plan.md --blocked-by ENG-1
   linear-axi issue update ABC-123 --state "In Review" --label +bug --blocks +ENG-2
+  linear-axi issue update ABC-123 --project "Q3 Launch" --milestone Beta
   linear-axi issue comment ABC-123 --body "Deployed to staging"
   linear-axi issue start ABC-123
 `;
@@ -87,6 +95,10 @@ const LIST_RELATION_SELECTION = RELATION_SELECTION.replace(/\s+/g, " ").trim();
 const LIST_EXTRA_FIELDS: Record<string, ExtraFieldSpec> = {
   labels: { selection: "labels { nodes { name } }", def: joinArray("labels", "name", "labels") },
   project: { selection: "project { name }", def: custom("project", (i) => i.project?.name ?? "none") },
+  milestone: {
+    selection: "projectMilestone { name }",
+    def: custom("milestone", (i) => i.projectMilestone?.name ?? "none"),
+  },
   cycle: { selection: "cycle { number }", def: custom("cycle", (i) => i.cycle?.number ?? "none") },
   priority: { selection: "priority", def: priorityName() },
   estimate: { selection: "estimate", def: custom("estimate", (i) => i.estimate ?? "none") },
@@ -138,6 +150,8 @@ interface IssueCore {
   assignee: { id: string; displayName: string } | null;
   team: { id: string; key: string; name: string };
   branchName: string;
+  project?: { id: string; name: string } | null;
+  projectMilestone?: { id: string; name: string } | null;
 }
 
 async function fetchIssueCore(ref: string): Promise<IssueCore> {
@@ -147,6 +161,8 @@ async function fetchIssueCore(ref: string): Promise<IssueCore> {
       state { id name type }
       assignee { id displayName }
       team { id key name }
+      project { id name }
+      projectMilestone { id name }
     } }`,
     { id: ref },
   );
@@ -171,6 +187,7 @@ const LIST_FLAGS = [
   "--state",
   "--label",
   "--project",
+  "--milestone",
   "--parent",
   "--cycle",
   "--priority",
@@ -183,7 +200,6 @@ const LIST_FLAGS = [
 
 const LIST_ALIASES = {
   "--status": "--status was renamed; use --state instead",
-  "--milestone": "Linear has no milestones on issues; use --project or --cycle",
   "--author": "use --creator via --fields, or filter with --assignee",
 };
 
@@ -241,13 +257,29 @@ async function listIssues(args: string[], ctx?: LinearContext): Promise<string> 
   }
 
   const project = resolveProjectScope(getFlag(args, "--project"), ctx);
+  let listProject: ResolvedRef | undefined;
   if (project?.type === "none") {
     filter["project"] = { null: true };
     scopeParts.push("project: none");
   } else if (project?.type === "named") {
-    const resolved = await resolveProject(project.name);
-    filter["project"] = { id: { eq: resolved.id } };
-    scopeParts.push(`project: ${resolved.name}`);
+    listProject = await resolveProject(project.name);
+    filter["project"] = { id: { eq: listProject.id } };
+    scopeParts.push(`project: ${listProject.name}`);
+  }
+
+  const milestone = getFlag(args, "--milestone");
+  if (milestone === "none") {
+    filter["projectMilestone"] = { null: true };
+    scopeParts.push("milestone: none");
+  } else if (milestone) {
+    if (!listProject && !isUuid(milestone)) {
+      throw new AxiError("--milestone <name> needs a project. Pass --project <name>", "VALIDATION_ERROR", [
+        "Run `linear-axi milestone list --project <name>` to see a project's milestones",
+      ]);
+    }
+    const resolved = listProject ? await resolveMilestone(milestone, listProject) : { id: milestone, name: milestone };
+    filter["projectMilestone"] = { id: { eq: resolved.id } };
+    scopeParts.push(`milestone: ${resolved.name}`);
   }
 
   const parent = getFlag(args, "--parent");
@@ -349,6 +381,7 @@ async function viewIssue(args: string[], ctx?: LinearContext): Promise<string> {
       assignee { displayName }
       team { key }
       project { name }
+      projectMilestone { name }
       cycle { number }
       labels { nodes { name } }
       parent { identifier }
@@ -383,6 +416,7 @@ async function viewIssue(args: string[], ctx?: LinearContext): Promise<string> {
     priorityName(),
     pluck("team", "key", "team"),
     custom("project", (i) => i.project?.name ?? "none"),
+    custom("milestone", (i) => i.projectMilestone?.name ?? "none"),
     custom("cycle", (i) => i.cycle?.number ?? "none"),
     joinArray("labels", "name", "labels"),
     custom("estimate", (i) => i.estimate ?? "none"),
@@ -437,6 +471,7 @@ const CREATE_FLAGS = [
   "--label",
   "--priority",
   "--project",
+  "--milestone",
   "--parent",
   "--estimate",
   "--due",
@@ -449,6 +484,7 @@ const MUTATION_ISSUE_SELECTION = `identifier title url
           assignee { displayName }
           labels { nodes { name } }
           project { name }
+          projectMilestone { name }
           parent { identifier }
           cycle { number }
           priority estimate dueDate`;
@@ -459,6 +495,7 @@ type EchoAxis =
   | "assignee"
   | "labels"
   | "project"
+  | "milestone"
   | "parent"
   | "cycle"
   | "priority"
@@ -488,6 +525,9 @@ function mutationEchoSchema(
   if (axes.has("labels")) schema.push(joinArray("labels", "name", "labels"));
   if (axes.has("project")) {
     schema.push(custom("project", (i) => i.project?.name ?? "none"));
+  }
+  if (axes.has("milestone")) {
+    schema.push(custom("milestone", (i) => i.projectMilestone?.name ?? "none"));
   }
   if (axes.has("parent")) {
     schema.push(custom("parent", (i) => i.parent?.identifier ?? "none"));
@@ -579,11 +619,24 @@ async function createIssue(args: string[], ctx?: LinearContext): Promise<string>
   }
 
   const project = resolveProjectScope(takeFlag(args, "--project"), ctx);
+  let createProject: ResolvedRef | undefined;
   if (project?.type === "named") {
-    input["projectId"] = (await resolveProject(project.name)).id;
+    createProject = await resolveProject(project.name);
+    input["projectId"] = createProject.id;
     echoed.add("project");
   }
   // type "none" / "any": omit projectId (overrides ambient default)
+
+  const milestone = takeFlag(args, "--milestone");
+  if (milestone && milestone !== "none") {
+    if (!createProject) {
+      throw new AxiError("--milestone needs a project. Pass --project <name>", "VALIDATION_ERROR", [
+        "Run `linear-axi milestone list --project <name>` to see a project's milestones",
+      ]);
+    }
+    input["projectMilestoneId"] = (await resolveMilestone(milestone, createProject)).id;
+    echoed.add("milestone");
+  }
 
   const parent = takeFlag(args, "--parent");
   if (parent) {
@@ -646,6 +699,7 @@ const UPDATE_FLAGS = [
   "--label",
   "--priority",
   "--project",
+  "--milestone",
   "--cycle",
   "--parent",
   "--estimate",
@@ -709,13 +763,18 @@ async function updateIssue(args: string[], ctx?: LinearContext): Promise<string>
   }
 
   const project = takeFlag(args, "--project");
+  // undefined = project unchanged; null = removed from its project.
+  let targetProject: ResolvedRef | null | undefined;
   if (project === "none") {
+    targetProject = null;
     input["projectId"] = null;
     echoed.add("project");
   } else if (project) {
-    input["projectId"] = (await resolveProject(project)).id;
+    targetProject = await resolveProject(project);
+    input["projectId"] = targetProject.id;
     echoed.add("project");
   }
+  await applyMilestoneUpdate(core, takeFlag(args, "--milestone"), targetProject, input, echoed);
 
   const cycle = takeFlag(args, "--cycle");
   if (cycle === "none") {
@@ -788,6 +847,62 @@ async function updateIssue(args: string[], ctx?: LinearContext): Promise<string>
     renderHelp(getSuggestions({ domain: "issue", action: "update", id: core.identifier, ctx })),
   ];
   return renderOutput(blocks);
+}
+
+/**
+ * Milestones belong to one project, so a milestone name resolves within the
+ * issue's destination project. Moving an issue that has a milestone to another
+ * project must say where the milestone goes (a destination milestone or none)
+ * instead of letting Linear silently drop it.
+ */
+async function applyMilestoneUpdate(
+  core: IssueCore,
+  milestone: string | undefined,
+  targetProject: ResolvedRef | null | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mutation input is dynamic
+  input: Record<string, any>,
+  echoed: Set<EchoAxis>,
+): Promise<void> {
+  const currentProject = core.project ?? null;
+  const currentMilestone = core.projectMilestone ?? null;
+  const projectChanges =
+    targetProject !== undefined && (targetProject?.id ?? null) !== (currentProject?.id ?? null);
+  // Any project change can affect the milestone, so always show where it ended up.
+  if (targetProject !== undefined) echoed.add("milestone");
+
+  if (milestone === "none") {
+    input["projectMilestoneId"] = null;
+    echoed.add("milestone");
+    return;
+  }
+
+  if (milestone) {
+    const scope = targetProject !== undefined ? targetProject : currentProject;
+    if (!scope) {
+      throw new AxiError(
+        `--milestone needs a project: ${core.identifier} is not in one. Pass --project <name> with --milestone`,
+        "VALIDATION_ERROR",
+        ["Run `linear-axi milestone list --project <name>` to see a project's milestones"],
+      );
+    }
+    input["projectMilestoneId"] = (await resolveMilestone(milestone, scope)).id;
+    echoed.add("milestone");
+    echoed.add("project");
+    return;
+  }
+
+  // Removing the project necessarily clears the milestone; the echo shows it.
+  if (projectChanges && currentMilestone && targetProject) {
+    const { project: dest, milestones } = await projectMilestones(targetProject);
+    throw new AxiError(
+      `${core.identifier} is in milestone "${currentMilestone.name}" of project ${currentProject?.name ?? "unknown"}. ` +
+        `Moving it to ${dest.name} needs --milestone <name> or --milestone none. ${describeMilestoneOptions(dest, milestones)}`,
+      "VALIDATION_ERROR",
+      [
+        `Run \`linear-axi issue update ${core.identifier} --project ${shellArg(dest.name)} --milestone <name|none>\``,
+      ],
+    );
+  }
 }
 
 async function updateIssueMutation(

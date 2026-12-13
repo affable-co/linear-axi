@@ -1,6 +1,6 @@
 ---
 name: linear-axi
-description: "Operate Linear through the linear-axi CLI - issues, projects, cycles, teams, workflow states, labels, users, documents, search, authentication checks, and raw GraphQL access. Use whenever a task touches Linear: listing, filing, or updating issues, commenting, moving issues through workflow states, starting work on an issue (git branch), checking cycles or project progress, or searching the workspace."
+description: "Operate Linear through the linear-axi CLI - issues, projects, milestones, cycles, teams, workflow states, labels, users, documents, search, authentication checks, and raw GraphQL access. Use whenever a task touches Linear: listing, filing, or updating issues, commenting, moving issues through workflow states, starting work on an issue (git branch), checking cycles or project progress, or searching the workspace."
 ---
 
 # linear-axi
@@ -19,7 +19,7 @@ linear-axi requires a Linear API key in the `LINEAR_API_KEY` environment variabl
 3. Drill in command-first: `issue list`, `issue view ABC-123`, `project view <name>`, `cycle view current --team <key>`, and so on.
 4. Issues accept identifiers everywhere (`ABC-123`, case-insensitive); teams accept keys or names; states, labels, projects, and cycles accept names; assignees accept `me`, an email, or a display name. Unknown `--label` values fail — create labels first with `label create`.
 5. Scope to a team by placing `--team <key|name>` AFTER the command. Without it, the team comes from `LINEAR_TEAM`, a `.linear.toml` `team_id`, or the current git branch's issue identifier.
-6. Scope to a project via `--project <name>`, or set `LINEAR_PROJECT` / `.linear.toml` `project_id` so list/create pick it up automatically. On list, `--project none` means no project; `--project any` ignores the ambient default. Update still requires an explicit `--project`.
+6. Scope to a project via `--project <name>`, or set `LINEAR_PROJECT` / `.linear.toml` `project_id` so list/create pick it up automatically. On list, `--project none` means no project; `--project any` ignores the ambient default. Update still requires an explicit `--project`. Manage a project's milestones with `milestone list|view|create|update --project <name>`; assign or filter issues with `--milestone <name|none>` (names resolve within the issue's project). Moving an issue that has a milestone to another project requires `--milestone <name|none>`.
 7. Move work along with `issue start ABC-123` (assigns you, moves to started, creates the git branch), then `issue close ABC-123` when it ships.
 8. Filter lists tightly (`--state`, `--assignee me`, `--label`, `--parent <id|none>`, `--updated-since 2w`) - narrow queries cost fewer tokens than wide ones.
 9. To find startable children of a spec, use one list call: `issue list --parent ABC-1 --state unstarted --fields blocked_by` (direct children only). Do not `issue view` the parent then view each child. `--parent none` lists top-level issues (no parent).
@@ -29,8 +29,8 @@ linear-axi requires a Linear API key in the `LINEAR_API_KEY` environment variabl
 ## Commands
 
 ```
-commands[14]:
-  (none)=dashboard, issue, project, cycle, team, state, label, user, doc, search, api, auth, setup
+commands[15]:
+  (none)=dashboard, issue, project, milestone, cycle, team, state, label, user, doc, search, api, auth, setup
 ```
 
 Installed copies also inherit the SDK built-in `update` command.
