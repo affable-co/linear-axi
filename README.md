@@ -42,7 +42,7 @@ help[2]:
   comment/sub-issue/attachment counts, `team view` inlines every valid state and label.
 - **One resolver everywhere** — issues accept `ABC-123`, teams accept keys or names, states
   accept names or types (`started`, `completed`, …), assignees accept `me`, an email, or a
-  display name. Unknown names fail with the available options inlined.
+  display name, and `--delegate` accepts an agent's name. Unknown names fail with the available options inlined.
 - **Idempotent mutations** — closing a closed issue is a no-op success, not an error.
 - **Fail-loud flags** — unknown flags exit 2 with the command's valid flags inlined.
 - **Git-aware** — `issue start ABC-123` assigns you, moves the issue to started, and creates

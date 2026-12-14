@@ -7,7 +7,7 @@ import { shellArg } from "./suggestions.js";
  * The single shared resolver for every flag that accepts a human name.
  *
  * Every command flag resolves through here so `--team`, `--state`, `--label`,
- * `--project`, `--cycle`, and `--assignee` behave identically: UUIDs pass
+ * `--project`, `--cycle`, `--assignee`, and `--delegate` behave identically: UUIDs pass
  * through, names match case-insensitively, and unknown names fail with the
  * available options inlined (self-correcting in one turn).
  */
@@ -157,6 +157,49 @@ export async function resolveUser(input: string): Promise<ResolvedUser> {
     );
   }
   throw new AxiError(`Unknown user: ${input}. Use "me", an email, or a display name`, "NOT_FOUND");
+}
+
+/**
+ * Resolve an agent (an app user, such as a coding agent) for issue delegation.
+ * Only app users can be delegates, so people never match here; unknown names
+ * fail with every installed agent inlined.
+ */
+export async function resolveAgent(input: string): Promise<ResolvedUser> {
+  if (isUuid(input)) return { id: input, displayName: input };
+
+  interface AgentNode extends ResolvedUser {
+    name: string;
+  }
+  const data = await gqlQuery<{ users: { nodes: AgentNode[] } }>(
+    `query { users(filter: { app: { eq: true } }, first: 100) { nodes { id displayName name } } }`,
+  );
+  const agents = data.users.nodes;
+  const lower = input.toLowerCase();
+  const exact = agents.find((a) => a.displayName.toLowerCase() === lower || a.name.toLowerCase() === lower);
+  if (exact) return exact;
+
+  const partial = agents.filter(
+    (a) => a.displayName.toLowerCase().includes(lower) || a.name.toLowerCase().includes(lower),
+  );
+  if (partial.length === 1) return partial[0];
+  if (partial.length > 1) {
+    throw new AxiError(
+      `Ambiguous agent "${input}": ${partial.map((a) => a.displayName).join(", ")}`,
+      "VALIDATION_ERROR",
+    );
+  }
+  if (agents.length === 0) {
+    throw new AxiError(
+      `Unknown agent: ${input}. No agents are installed in this workspace`,
+      "NOT_FOUND",
+      ["Delegates must be agents; use --assignee for people"],
+    );
+  }
+  throw new AxiError(
+    `Unknown agent: ${input}. Available: ${agents.map((a) => a.displayName).join(", ")}`,
+    "NOT_FOUND",
+    ["Delegates must be agents; use --assignee for people"],
+  );
 }
 
 export async function resolveLabel(input: string, team?: ResolvedTeam): Promise<ResolvedRef> {

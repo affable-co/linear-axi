@@ -14,6 +14,7 @@ vi.mock("../../src/resolve.js", async (importOriginal) => {
     // Keep normalizeIssueRef / isUuid real; stub the async resolvers.
     resolveTeam: vi.fn(),
     resolveUser: vi.fn(),
+    resolveAgent: vi.fn(),
     resolveState: vi.fn(),
     resolveLabel: vi.fn(),
     resolveProject: vi.fn(),
@@ -32,6 +33,7 @@ import { gqlQuery } from "../../src/linear.js";
 import {
   resolveTeam,
   resolveUser,
+  resolveAgent,
   resolveState,
   resolveLabel,
   resolveProject,
@@ -46,6 +48,7 @@ import type { LinearContext } from "../../src/context.js";
 const mockedGql = vi.mocked(gqlQuery);
 const mockedResolveTeam = vi.mocked(resolveTeam);
 const mockedResolveUser = vi.mocked(resolveUser);
+const mockedResolveAgent = vi.mocked(resolveAgent);
 const mockedResolveState = vi.mocked(resolveState);
 const mockedResolveLabel = vi.mocked(resolveLabel);
 const mockedResolveProject = vi.mocked(resolveProject);
@@ -148,6 +151,31 @@ describe("issue list", () => {
     const vars = mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> };
     expect(vars.filter.assignee).toEqual({ null: true });
     expect(mockedResolveUser).not.toHaveBeenCalled();
+  });
+
+  it("builds a delegate filter from a resolved agent", async () => {
+    mockedResolveAgent.mockResolvedValue({ id: "agent-1", displayName: "Codex" });
+    mockedGql.mockResolvedValue(issuesResponse([]));
+    const out = await issueCommand(["list", "--delegate", "codex"], teamCtx);
+    expect(mockedResolveAgent).toHaveBeenCalledWith("codex");
+    const vars = mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> };
+    expect(vars.filter.delegate).toEqual({ id: { eq: "agent-1" } });
+    expect(out).toContain("delegate: Codex");
+  });
+
+  it("builds a null delegate filter for --delegate none without resolving an agent", async () => {
+    mockedGql.mockResolvedValue(issuesResponse([oneIssue]));
+    await issueCommand(["list", "--delegate", "none"], teamCtx);
+    const vars = mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> };
+    expect(vars.filter.delegate).toEqual({ null: true });
+    expect(mockedResolveAgent).not.toHaveBeenCalled();
+  });
+
+  it("exposes delegate as an extra --fields value", async () => {
+    mockedGql.mockResolvedValue(issuesResponse([{ ...oneIssue, delegate: { displayName: "Codex" } }]));
+    const out = await issueCommand(["list", "--fields", "delegate"], teamCtx);
+    expect(mockedGql.mock.calls[0][0]).toContain("delegate { displayName }");
+    expect(out).toContain("Codex");
   });
 
   it("uses a type filter for a state-type value without resolving a state", async () => {
@@ -366,6 +394,16 @@ describe("issue view", () => {
     }
   });
 
+  it("shows the issue's delegate, or none", async () => {
+    mockedGql.mockResolvedValueOnce(viewResponse({ delegate: { displayName: "Codex" } }));
+    const out = await issueCommand(["view", "ENG-1"], teamCtx);
+    expect(mockedGql.mock.calls[0][0]).toContain("delegate { displayName }");
+    expect(out).toContain("delegate: Codex");
+
+    mockedGql.mockResolvedValueOnce(viewResponse({ delegate: null }));
+    expect(await issueCommand(["view", "ENG-1"], teamCtx)).toContain("delegate: none");
+  });
+
   it("renders comment and sub-issue aggregate counts", async () => {
     mockedGql.mockResolvedValue(
       viewResponse({
@@ -459,6 +497,23 @@ describe("issue create", () => {
     expect(input.teamId).toBe(TEAM.id);
     expect(input.title).toBe("New");
     expect(input.assigneeId).toBe("u-me");
+  });
+
+  it("delegates to a resolved agent on create and echoes it", async () => {
+    mockedResolveAgent.mockResolvedValue({ id: "agent-1", displayName: "Codex" });
+    mockedGql.mockResolvedValue({
+      issueCreate: {
+        ...createResponse.issueCreate,
+        issue: { ...createResponse.issueCreate.issue, delegate: { displayName: "Codex" } },
+      },
+    });
+
+    const out = await issueCommand(["create", "--title", "New", "--delegate", "Codex"], teamCtx);
+
+    expect(mockedResolveAgent).toHaveBeenCalledWith("Codex");
+    const input = (mockedGql.mock.calls[0][1] as { input: Record<string, unknown> }).input;
+    expect(input.delegateId).toBe("agent-1");
+    expect(out).toContain("delegate: Codex");
   });
 
   it("collects repeated --label values into a labelIds array", async () => {
@@ -595,6 +650,29 @@ describe("issue update", () => {
     await issueCommand(["update", "ENG-1", "--assignee", "none"], teamCtx);
     const input = (mockedGql.mock.calls[1][1] as { input: Record<string, unknown> }).input;
     expect(input.assigneeId).toBeNull();
+  });
+
+  it("sets the delegate to a resolved agent and echoes it", async () => {
+    mockedResolveAgent.mockResolvedValue({ id: "agent-1", displayName: "Codex" });
+    mockedGql.mockResolvedValueOnce(coreResponse()).mockResolvedValueOnce({
+      issueUpdate: { success: true, issue: { identifier: "ENG-1", delegate: { displayName: "Codex" } } },
+    });
+    const out = await issueCommand(["update", "ENG-1", "--delegate", "codex"], teamCtx);
+    const input = (mockedGql.mock.calls[1][1] as { input: Record<string, unknown> }).input;
+    expect(input.delegateId).toBe("agent-1");
+    expect(out).toContain("delegate: Codex");
+    expect(out).not.toContain("assignee:");
+  });
+
+  it("clears the delegate for --delegate none", async () => {
+    mockedGql.mockResolvedValueOnce(coreResponse()).mockResolvedValueOnce({
+      issueUpdate: { success: true, issue: { identifier: "ENG-1", delegate: null } },
+    });
+    const out = await issueCommand(["update", "ENG-1", "--delegate", "none"], teamCtx);
+    const input = (mockedGql.mock.calls[1][1] as { input: Record<string, unknown> }).input;
+    expect(input.delegateId).toBeNull();
+    expect(mockedResolveAgent).not.toHaveBeenCalled();
+    expect(out).toContain("delegate: none");
   });
 
   it("echoes only the fields that were updated", async () => {
