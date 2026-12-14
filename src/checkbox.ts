@@ -170,14 +170,14 @@ export function selectCheckboxes(
     const hits = items.filter((item) => item.text.toLowerCase().includes(needle));
     if (hits.length === 0) {
       throw new AxiError(
-        `No checkbox matches "${text}". ${describeCheckboxOptions(items)}`,
+        `No checkbox matches: ${text}. ${describeCheckboxOptions(items)}`,
         "VALIDATION_ERROR",
         hint,
       );
     }
     if (hits.length > 1) {
       throw new AxiError(
-        `"${text}" matches ${hits.length} checkboxes: ${hits.map(describeItem).join("; ")}`,
+        `Ambiguous --match ${text}: ${hits.length} checkboxes match (${hits.map(describeItem).join("; ")})`,
         "VALIDATION_ERROR",
         ["Use a longer --match or select by --index", ...hint],
       );
