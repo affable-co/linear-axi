@@ -64,6 +64,25 @@ describe("resolveTeam", () => {
     }
   });
 
+  it("still resolves a retired team by key, but leaves it out of the available list", async () => {
+    mockedGql.mockResolvedValue({
+      teams: {
+        nodes: [
+          { id: "t1", key: "ENG", name: "Engineering", retiredAt: null },
+          { id: "t9", key: "OLD", name: "Old team", retiredAt: "2026-06-01T00:00:00.000Z" },
+        ],
+      },
+    });
+    expect(await resolveTeam("old")).toEqual({ id: "t9", key: "OLD", name: "Old team" });
+    try {
+      await resolveTeam("ZZZ");
+      expect.fail("should have thrown");
+    } catch (e) {
+      expect((e as AxiError).message).toContain("Available: ENG");
+      expect((e as AxiError).message).not.toContain("OLD");
+    }
+  });
+
   it("passes a UUID through a direct team query", async () => {
     mockedGql.mockResolvedValue({ team: { id: UUID, key: "ENG", name: "Engineering" } });
     const team = await resolveTeam(UUID);
