@@ -40,6 +40,12 @@ describe("homeCommand", () => {
     expect(result).toContain("me: Ada Lovelace");
   });
 
+  it("leaves retired teams out of my_issues", async () => {
+    mockedGql.mockResolvedValue(homeData([]));
+    await homeCommand([]);
+    expect((mockedGql.mock.calls[0][0] as string).replace(/\s+/g, " ")).toContain("team: { retiredAt: { null: true } }");
+  });
+
   it("renders the my_issues list when there are active issues", async () => {
     mockedGql.mockResolvedValue(homeData([activeIssue]));
     const result = await homeCommand([]);

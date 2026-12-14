@@ -6,6 +6,7 @@ vi.mock("../src/linear.js", () => ({
 
 import { gqlQuery } from "../src/linear.js";
 import {
+  activeTeamKeys,
   resolveTeam,
   resolveState,
   resolveUser,
@@ -73,7 +74,7 @@ describe("resolveTeam", () => {
         ],
       },
     });
-    expect(await resolveTeam("old")).toEqual({ id: "t9", key: "OLD", name: "Old team" });
+    expect(await resolveTeam("old")).toEqual({ id: "t9", key: "OLD", name: "Old team", retired: true });
     try {
       await resolveTeam("ZZZ");
       expect.fail("should have thrown");
@@ -81,6 +82,22 @@ describe("resolveTeam", () => {
       expect((e as AxiError).message).toContain("Available: ENG");
       expect((e as AxiError).message).not.toContain("OLD");
     }
+  });
+
+  it("marks a retired team resolved by UUID", async () => {
+    mockedGql.mockResolvedValue({ team: { id: UUID, key: "OLD", name: "Old team", retiredAt: "2026-06-01T00:00:00.000Z" } });
+    expect(await resolveTeam(UUID)).toEqual({ id: UUID, key: "OLD", name: "Old team", retired: true });
+  });
+
+  it("leaves active teams unmarked", async () => {
+    mockedGql.mockResolvedValue({ teams: { nodes: [{ id: "t1", key: "ENG", name: "Engineering", retiredAt: null }] } });
+    expect(await resolveTeam("eng")).toEqual({ id: "t1", key: "ENG", name: "Engineering" });
+  });
+
+  it("lists only active team keys", async () => {
+    mockedGql.mockResolvedValue({ teams: { nodes: [{ key: "ENG" }, { key: "OPS" }] } });
+    expect(await activeTeamKeys()).toEqual(["ENG", "OPS"]);
+    expect(mockedGql.mock.calls[0][0]).toContain("retiredAt: { null: true }");
   });
 
   it("passes a UUID through a direct team query", async () => {

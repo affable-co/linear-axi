@@ -5,10 +5,18 @@ vi.mock("../../src/linear.js", () => ({
   gqlRaw: vi.fn(),
 }));
 
+vi.mock("../../src/resolve.js", async (importActual) => {
+  const actual = await importActual<typeof import("../../src/resolve.js")>();
+  return { ...actual, resolveTeam: vi.fn() };
+});
+
 import { gqlQuery } from "../../src/linear.js";
+import { resolveTeam } from "../../src/resolve.js";
 import { searchCommand, SEARCH_HELP } from "../../src/commands/search.js";
 
 const mockedGql = vi.mocked(gqlQuery);
+const mockedResolveTeam = vi.mocked(resolveTeam);
+const emptySearch = { searchIssues: { nodes: [], pageInfo: { hasNextPage: false } } };
 
 describe("searchCommand", () => {
   beforeEach(() => {
@@ -53,6 +61,31 @@ describe("searchCommand", () => {
     expect(out).toContain("Login bug");
     expect(out).toContain("Alice");
     expect(mockedGql.mock.calls[0][1]).toMatchObject({ term: "login", first: 25 });
+  });
+
+  describe("retired teams", () => {
+    it("hides retired teams by default, filtering server-side", async () => {
+      mockedGql.mockResolvedValue(emptySearch as never);
+      await searchCommand(["login"]);
+      expect(mockedGql.mock.calls[0][0]).toContain("filter: $filter");
+      expect(mockedGql.mock.calls[0][1]).toMatchObject({ filter: { team: { retiredAt: { null: true } } } });
+      expect(mockedResolveTeam).not.toHaveBeenCalled();
+    });
+
+    it("searches one team, retired or not, when --team names it", async () => {
+      mockedResolveTeam.mockResolvedValue({ id: "old-uuid", key: "OLD", name: "Old team", retired: true });
+      mockedGql.mockResolvedValue(emptySearch as never);
+      await searchCommand(["login"], { team: { team: "OLD", source: "flag" } });
+      expect(mockedResolveTeam).toHaveBeenCalledWith("OLD");
+      expect(mockedGql.mock.calls[0][1]).toMatchObject({ filter: { team: { id: { eq: "old-uuid" } } } });
+    });
+
+    it("does not narrow to a team picked up from config or the git branch", async () => {
+      mockedGql.mockResolvedValue(emptySearch as never);
+      await searchCommand(["login"], { team: { team: "ENG", source: "branch" } });
+      expect(mockedResolveTeam).not.toHaveBeenCalled();
+      expect(mockedGql.mock.calls[0][1]).toMatchObject({ filter: { team: { retiredAt: { null: true } } } });
+    });
   });
 
   it("renders a definitive empty state echoing the term", async () => {

@@ -3,6 +3,7 @@ import { getFlag, getPositional, rejectUnknownFlags } from "../args.js";
 import { AxiError } from "../errors.js";
 import { formatCountLine } from "../format.js";
 import { gqlQuery } from "../linear.js";
+import { resolveTeam } from "../resolve.js";
 import { getSuggestions, shellArg } from "../suggestions.js";
 import {
   custom,
@@ -18,6 +19,8 @@ export const SEARCH_HELP = `usage: linear-axi search <text> [flags]
 description: Full-text search across issues.
 flags[1]:
   --limit <n> (default 25)
+notes:
+  Issues from retired teams are hidden. Pass --team <key> to search one team, retired or not.
 examples:
   linear-axi search "login bug"
   linear-axi search "rate limit" --limit 50
@@ -46,16 +49,22 @@ export async function searchCommand(args: string[], ctx?: LinearContext): Promis
   const limitRaw = getFlag(args, "--limit");
   const limit = limitRaw ? Math.min(Math.max(parseInt(limitRaw, 10) || 25, 1), 250) : 25;
 
+  // Only an explicit --team narrows the search; a team picked up from config or
+  // the git branch should not silently hide matches from other teams. Without
+  // one, retired teams are filtered server-side so they use no result slots.
+  const team = ctx?.team?.source === "flag" ? await resolveTeam(ctx.team.team) : undefined;
+  const filter = team ? { team: { id: { eq: team.id } } } : { team: { retiredAt: { null: true } } };
+
   const data = await gqlQuery<{
     searchIssues: { nodes: Record<string, unknown>[]; pageInfo: { hasNextPage: boolean } };
   }>(
-    `query($term: String!, $first: Int!) {
-      searchIssues(term: $term, first: $first) {
+    `query($term: String!, $first: Int!, $filter: IssueFilter) {
+      searchIssues(term: $term, first: $first, filter: $filter) {
         nodes { identifier title state { name } team { key } assignee { displayName } }
         pageInfo { hasNextPage }
       }
     }`,
-    { term, first: limit },
+    { term, first: limit, filter },
   );
 
   const results = data.searchIssues.nodes;

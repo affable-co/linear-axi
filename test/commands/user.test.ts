@@ -99,6 +99,8 @@ describe("userCommand", () => {
       expect(out).toContain("assigned_open: 2");
       expect(mockedResolveUser).toHaveBeenCalledWith("me");
       expect(mockedGql).toHaveBeenCalledWith(expect.any(String), { id: "user-uuid" });
+      // Open work in retired teams is not counted.
+      expect((mockedGql.mock.calls[0][0] as string).replace(/\s+/g, " ")).toContain("team: { retiredAt: { null: true } }");
     });
 
     it("caps the open-issue count with a 50+ marker", async () => {

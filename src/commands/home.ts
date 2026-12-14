@@ -30,7 +30,7 @@ const HOME_QUERY = `query {
     displayName
     organization { name }
     assignedIssues(
-      filter: { state: { type: { in: ["triage", "unstarted", "started"] } } }
+      filter: { state: { type: { in: ["triage", "unstarted", "started"] } }, team: { retiredAt: { null: true } } }
       first: 5
       orderBy: updatedAt
     ) {
