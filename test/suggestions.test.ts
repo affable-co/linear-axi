@@ -25,6 +25,14 @@ describe("getSuggestions", () => {
     expect(lines.some((l) => l.includes("--state completed"))).toBe(true);
   });
 
+  it("omits the create suggestion when the team in scope is retired", () => {
+    for (const isEmpty of [false, true]) {
+      const lines = getSuggestions({ domain: "issue", action: "list", isEmpty, teamRetired: true, ctx: ctxWith("flag", "OLD") });
+      expect(lines.some((l) => l.includes("issue create"))).toBe(false);
+      expect(lines.length).toBeGreaterThan(0);
+    }
+  });
+
   it("returns open-issue view suggestions for open-type states", () => {
     const lines = getSuggestions({ domain: "issue", action: "view", state: "started", id: "ABC-1" });
     expect(lines.some((l) => l.includes("issue close ABC-1"))).toBe(true);

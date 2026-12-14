@@ -12,6 +12,7 @@ import {
   isUuid,
   normalizeIssueRef,
   projectMilestones,
+  activeTeamKeys,
   resolveAgent,
   resolveCycle,
   resolveLabel,
@@ -383,7 +384,13 @@ async function listIssues(args: string[], ctx?: LinearContext): Promise<string> 
   blocks.push(
     renderHelp([
       ...hints,
-      ...getSuggestions({ domain: "issue", action: "list", isEmpty: issues.length === 0, ctx }),
+      ...getSuggestions({
+        domain: "issue",
+        action: "list",
+        isEmpty: issues.length === 0,
+        teamRetired: team?.retired,
+        ctx,
+      }),
     ]),
   );
   return renderOutput(blocks);
@@ -613,6 +620,12 @@ async function createIssue(args: string[], ctx?: LinearContext): Promise<string>
       'Run `linear-axi issue create --team <key> --title "..."`',
       "Run `linear-axi team list` to see team keys",
     ]);
+  }
+  if (team.retired) {
+    throw new AxiError(
+      `Team ${team.key} is retired and does not accept new issues. Available: ${(await activeTeamKeys()).join(", ")}`,
+      "VALIDATION_ERROR",
+    );
   }
   const title = takeFlag(args, "--title");
   if (!title) {

@@ -23,6 +23,27 @@ export interface ResolvedTeam {
   id: string;
   key: string;
   name: string;
+  /** Set only for retired teams, which keep their data but accept no new issues. */
+  retired?: true;
+}
+
+interface TeamNode {
+  id: string;
+  key: string;
+  name: string;
+  retiredAt: string | null;
+}
+
+function toResolvedTeam(t: TeamNode): ResolvedTeam {
+  return { id: t.id, key: t.key, name: t.name, ...(t.retiredAt ? { retired: true as const } : {}) };
+}
+
+/** Keys of teams that are not retired, for "Available: …" hints. */
+export async function activeTeamKeys(): Promise<string[]> {
+  const data = await gqlQuery<{ teams: { nodes: { key: string }[] } }>(
+    `query { teams(first: 100, filter: { retiredAt: { null: true } }) { nodes { key } } }`,
+  );
+  return data.teams.nodes.map((t) => t.key);
 }
 
 export interface ResolvedRef {
@@ -50,18 +71,19 @@ export async function resolveTeam(input: string): Promise<ResolvedTeam> {
   if (cached) return cached;
 
   if (isUuid(input)) {
-    const data = await gqlQuery<{ team: ResolvedTeam | null }>(
-      `query($id: String!) { team(id: $id) { id key name } }`,
+    const data = await gqlQuery<{ team: TeamNode | null }>(
+      `query($id: String!) { team(id: $id) { id key name retiredAt } }`,
       { id: input },
     );
     if (!data.team) throw new AxiError(`Team ${input} not found`, "NOT_FOUND");
-    teamCache.set(input.toLowerCase(), data.team);
-    return data.team;
+    const byId = toResolvedTeam(data.team);
+    teamCache.set(input.toLowerCase(), byId);
+    return byId;
   }
 
   // Retired teams still resolve: an explicit reference must keep working. They
   // are only left out of the "Available" hint, which lists teams to pick from.
-  const data = await gqlQuery<{ teams: { nodes: (ResolvedTeam & { retiredAt: string | null })[] } }>(
+  const data = await gqlQuery<{ teams: { nodes: TeamNode[] } }>(
     `query { teams(first: 100) { nodes { id key name retiredAt } } }`,
   );
   const teams = data.teams.nodes;
@@ -75,7 +97,7 @@ export async function resolveTeam(input: string): Promise<ResolvedTeam> {
       "NOT_FOUND",
     );
   }
-  const match: ResolvedTeam = { id: found.id, key: found.key, name: found.name };
+  const match = toResolvedTeam(found);
   teamCache.set(input.toLowerCase(), match);
   return match;
 }

@@ -17,6 +17,8 @@ export interface SuggestionContext {
   project?: string;
   /** The entity identifier for substitution (e.g. ABC-123). */
   id?: string | number;
+  /** The team in scope is retired, so it accepts no new issues. */
+  teamRetired?: boolean;
   ctx?: LinearContext;
 }
 
@@ -61,13 +63,15 @@ const table: SuggestionEntry[] = [
     match: (c) => c.domain === "issue" && c.action === "list" && !c.isEmpty,
     lines: (c) => [
       `Run \`linear-axi issue view <id>\` to view details`,
-      `Run \`linear-axi issue create${teamFlag(c) || " --team <key>"} --title "..."\` to create`,
+      ...(c.teamRetired ? [] : [`Run \`linear-axi issue create${teamFlag(c) || " --team <key>"} --title "..."\` to create`]),
     ],
   },
   {
     match: (c) => c.domain === "issue" && c.action === "list" && c.isEmpty === true,
     lines: (c) => [
-      `Run \`linear-axi issue create${teamFlag(c) || " --team <key>"} --title "..."\` to create an issue`,
+      ...(c.teamRetired
+        ? []
+        : [`Run \`linear-axi issue create${teamFlag(c) || " --team <key>"} --title "..."\` to create an issue`]),
       `Run \`linear-axi issue list${teamFlag(c)} --state completed\` to see completed issues`,
     ],
   },

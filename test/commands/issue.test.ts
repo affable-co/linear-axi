@@ -405,6 +405,14 @@ describe("issue list", () => {
       expect(vars.filter.parent).toEqual({ id: { eq: "issue-node-id" } });
     });
 
+    it("does not suggest creating issues in a retired team", async () => {
+      mockedResolveTeam.mockResolvedValue({ id: RETIRED.id, key: "OLD", name: "Old team", retired: true });
+      serveIssues();
+      const out = await issueCommand(["list"], { team: { team: "OLD", source: "flag" } });
+      expect(out).toContain("issue view <id>");
+      expect(out).not.toContain("issue create");
+    });
+
     it("still excludes retired teams for --parent none", async () => {
       mockedGql.mockResolvedValue(issuesResponse([oneIssue]));
       await issueCommand(["list", "--parent", "none"]);
@@ -556,6 +564,17 @@ describe("issue create", () => {
   it("requires a team", async () => {
     await expect(issueCommand(["create", "--title", "New"])).rejects.toThrow(/--team is required/);
     expect(mockedGql).not.toHaveBeenCalled();
+  });
+
+  it("refuses a retired team before any other work, listing active teams", async () => {
+    mockedResolveTeam.mockResolvedValue({ id: "old-uuid", key: "OLD", name: "Old team", retired: true });
+    mockedGql.mockResolvedValue({ teams: { nodes: [{ key: "ENG" }, { key: "DES" }] } });
+    const err = await issueCommand(["create", "--title", "New"], { team: { team: "OLD", source: "flag" } }).catch((e) => e);
+    expect(err).toBeInstanceOf(AxiError);
+    expect((err as AxiError).code).toBe("VALIDATION_ERROR");
+    expect((err as AxiError).message).toBe("Team OLD is retired and does not accept new issues. Available: ENG, DES");
+    expect(mockedGql).toHaveBeenCalledTimes(1);
+    expect(mockedGql.mock.calls[0][0]).not.toContain("issueCreate");
   });
 
   it("requires a title", async () => {

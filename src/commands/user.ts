@@ -117,7 +117,10 @@ async function viewUser(args: string[], ctx?: LinearContext): Promise<string> {
       user(id: $id) {
         displayName name email active admin createdAt
         assignedIssues(
-          filter: { state: { type: { in: ["triage", "backlog", "unstarted", "started"] } } }
+          filter: {
+            state: { type: { in: ["triage", "backlog", "unstarted", "started"] } }
+            team: { retiredAt: { null: true } }
+          }
           first: 50
         ) {
           nodes { identifier }
