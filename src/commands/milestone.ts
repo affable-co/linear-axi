@@ -46,18 +46,11 @@ examples:
   linear-axi milestone update Beta --project "Q3 Launch" --target none
 `;
 
-const STATUS_NAMES: Record<string, string> = {
-  unstarted: "unstarted",
-  next: "next",
-  overdue: "overdue",
-  done: "done",
-};
-
 function progressPercent(m: { progress?: number }): string {
   return `${Math.round((m.progress ?? 0) * 100)}%`;
 }
 
-const statusDef = custom("status", (m) => STATUS_NAMES[String(m.status)] ?? m.status ?? "unknown");
+const statusDef = field("status");
 const targetDef = custom("target", (m) => m.targetDate ?? "none");
 
 /** Project scope for milestone commands: --project, else the ambient project. */

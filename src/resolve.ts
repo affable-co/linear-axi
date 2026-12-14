@@ -280,7 +280,7 @@ export async function resolveProjectStatus(input: string): Promise<ResolvedProje
   return match;
 }
 
-export interface MilestoneNode extends ResolvedRef {
+export interface ResolvedMilestone extends ResolvedRef {
   targetDate: string | null;
   sortOrder: number;
 }
@@ -288,9 +288,9 @@ export interface MilestoneNode extends ResolvedRef {
 /** A project's milestones in Linear's display order (sortOrder ascending). */
 export async function projectMilestones(
   project: ResolvedRef,
-): Promise<{ project: ResolvedRef; milestones: MilestoneNode[] }> {
+): Promise<{ project: ResolvedRef; milestones: ResolvedMilestone[] }> {
   const data = await gqlQuery<{
-    project: { id: string; name: string; projectMilestones: { nodes: MilestoneNode[] } } | null;
+    project: { id: string; name: string; projectMilestones: { nodes: ResolvedMilestone[] } } | null;
   }>(
     `query($id: String!) { project(id: $id) { id name projectMilestones(first: 100) { nodes { id name targetDate sortOrder } } } }`,
     { id: project.id },
@@ -305,7 +305,7 @@ export async function projectMilestones(
 }
 
 /** Inline "Available: …" text for a bounded milestone set. */
-export function describeMilestoneOptions(project: ResolvedRef, milestones: MilestoneNode[]): string {
+export function describeMilestoneOptions(project: ResolvedRef, milestones: ResolvedMilestone[]): string {
   if (milestones.length === 0) return `Project ${project.name} has no milestones`;
   return `Available in ${project.name}: ${milestones.map((m) => m.name).join(", ")}`;
 }
