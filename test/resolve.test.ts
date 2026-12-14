@@ -9,6 +9,7 @@ import {
   resolveTeam,
   resolveState,
   resolveUser,
+  resolveAgent,
   resolveLabel,
   resolveProject,
   resolveCycle,
@@ -185,6 +186,55 @@ describe("resolveUser", () => {
     } catch (e) {
       expect((e as AxiError).code).toBe("NOT_FOUND");
     }
+  });
+});
+
+describe("resolveAgent", () => {
+  const agents = {
+    users: {
+      nodes: [
+        { id: "a1", displayName: "Codex", name: "codex" },
+        { id: "a2", displayName: "Cursor", name: "cursor" },
+        { id: "a3", displayName: "Devin", name: "devin" },
+      ],
+    },
+  };
+
+  it("passes a UUID straight through", async () => {
+    expect((await resolveAgent(UUID)).id).toBe(UUID);
+    expect(mockedGql).not.toHaveBeenCalled();
+  });
+
+  it("queries only app users and matches a name case-insensitively", async () => {
+    mockedGql.mockResolvedValue(agents);
+    expect((await resolveAgent("codex")).id).toBe("a1");
+    expect(mockedGql.mock.calls[0][0]).toContain("app: { eq: true }");
+  });
+
+  it("accepts a single partial match", async () => {
+    mockedGql.mockResolvedValue(agents);
+    expect((await resolveAgent("dev")).id).toBe("a3");
+  });
+
+  it("rejects an ambiguous partial match", async () => {
+    mockedGql.mockResolvedValue(agents);
+    await expect(resolveAgent("c")).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("lists the available agents when nothing matches", async () => {
+    mockedGql.mockResolvedValue(agents);
+    try {
+      await resolveAgent("me");
+      expect.fail("should have thrown");
+    } catch (e) {
+      expect((e as AxiError).code).toBe("NOT_FOUND");
+      expect((e as AxiError).message).toContain("Available: Codex, Cursor, Devin");
+    }
+  });
+
+  it("says when no agents are installed", async () => {
+    mockedGql.mockResolvedValue({ users: { nodes: [] } });
+    await expect(resolveAgent("codex")).rejects.toThrow(/No agents are installed/);
   });
 });
 

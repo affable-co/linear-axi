@@ -12,6 +12,7 @@ import {
   isUuid,
   normalizeIssueRef,
   projectMilestones,
+  resolveAgent,
   resolveCycle,
   resolveLabel,
   resolveMilestone,
@@ -53,10 +54,10 @@ import {
 export const ISSUE_HELP = `usage: linear-axi issue <subcommand> [args] [flags]
 subcommands[10]:
   list, view, create, update, close, reopen, comment, comments, start, branch
-list flags{13}: --assignee <me|email|name|none>, --state <name|type>, --label <name>, --project <name|none|any>, --milestone <name|uuid|none>, --parent <id|none> (direct children only; none = top-level), --cycle <current|next|previous|n|name>, --priority <urgent|high|medium|low|none>, --query <text>, --updated-since <2h|3d|2w|1m|ISO>, --limit <n> (default 25), --fields <a,b,c> (list only), --sort <updated|created>
+list flags{14}: --assignee <me|email|name|none>, --delegate <agent|none>, --state <name|type>, --label <name>, --project <name|none|any>, --milestone <name|uuid|none>, --parent <id|none> (direct children only; none = top-level), --cycle <current|next|previous|n|name>, --priority <urgent|high|medium|low|none>, --query <text>, --updated-since <2h|3d|2w|1m|ISO>, --limit <n> (default 25), --fields <a,b,c> (list only), --sort <updated|created>
 view flags{2}: --full (untruncated description), --comments (include comment thread)
-create flags{15}: --title (required), --body/--body-file, --assignee, --state, --label (repeatable; must already exist), --priority, --project, --milestone <name|uuid>, --parent <id>, --estimate <n>, --due <YYYY-MM-DD>, --blocked-by <id>, --blocks <id>, --relates-to <id>, --duplicate-of <id> (relation flags repeatable)
-update flags{16}: --title, --body/--body-file, --assignee, --state, --label +<name>/-<name> (repeatable; bare adds; labels must already exist), --priority, --project, --milestone <name|uuid|none>, --cycle, --estimate, --due, --parent <id>, --blocked-by +<id>/-<id>, --blocks +<id>/-<id>, --relates-to +<id>/-<id>, --duplicate-of +<id>/-<id> (bare adds)
+create flags{16}: --title (required), --body/--body-file, --assignee, --delegate <agent>, --state, --label (repeatable; must already exist), --priority, --project, --milestone <name|uuid>, --parent <id>, --estimate <n>, --due <YYYY-MM-DD>, --blocked-by <id>, --blocks <id>, --relates-to <id>, --duplicate-of <id> (relation flags repeatable)
+update flags{17}: --title, --body/--body-file, --assignee, --delegate <agent|none>, --state, --label +<name>/-<name> (repeatable; bare adds; labels must already exist), --priority, --project, --milestone <name|uuid|none>, --cycle, --estimate, --due, --parent <id>, --blocked-by +<id>/-<id>, --blocks +<id>/-<id>, --relates-to +<id>/-<id>, --duplicate-of +<id>/-<id> (bare adds)
 close flags{1}: --cancel (use canceled state instead of completed)
 comment flags{3}: --body/--body-file (required), --reply-to <comment-id>
 start: assigns you, moves to started, creates/checks out the git branch
@@ -69,8 +70,9 @@ notes:
   --milestone names resolve within the issue's project (list/create: --project or the ambient project; update: the new --project, else the issue's current project).
   update refuses to move an issue that has a milestone to another project unless --milestone <name|none> says where it goes.
   On list, --parent <id> filters to direct children only (not recursive); --parent none means no parent.
-  Extra --fields for list: labels, project, milestone, cycle, priority, estimate, due, created, updated, url, creator, parent, team, blocked_by, blocks, relates_to, duplicate_of.
+  Extra --fields for list: labels, project, milestone, cycle, priority, estimate, due, created, updated, url, creator, delegate, parent, team, blocked_by, blocks, relates_to, duplicate_of.
   Unknown --label values fail with NOT_FOUND (create the label first via \`label create\`).
+  --delegate hands an issue to an agent (app user) by name or UUID; people go in --assignee. Unknown agents fail with the installed agents listed.
   Create/update echo the fields that were set (no follow-up view needed to verify).
 examples:
   linear-axi issue list --assignee me --state started
@@ -79,6 +81,7 @@ examples:
   linear-axi issue create --team ENG --title "Fix login bug" --body-file plan.md --blocked-by ENG-1
   linear-axi issue update ABC-123 --state "In Review" --label +bug --blocks +ENG-2
   linear-axi issue update ABC-123 --project "Q3 Launch" --milestone Beta
+  linear-axi issue update ABC-123 --delegate Codex
   linear-axi issue comment ABC-123 --body "Deployed to staging"
   linear-axi issue start ABC-123
 `;
@@ -107,6 +110,7 @@ const LIST_EXTRA_FIELDS: Record<string, ExtraFieldSpec> = {
   updated: { selection: "updatedAt", def: relativeTime("updatedAt", "updated") },
   url: { selection: "url", def: field("url") },
   creator: { selection: "creator { displayName }", def: custom("creator", (i) => i.creator?.displayName ?? "unknown") },
+  delegate: { selection: "delegate { displayName }", def: custom("delegate", (i) => i.delegate?.displayName ?? "none") },
   parent: { selection: "parent { identifier }", def: custom("parent", (i) => i.parent?.identifier ?? "none") },
   team: { selection: "team { key }", def: pluck("team", "key", "team") },
   blocked_by: {
@@ -184,6 +188,7 @@ async function contextTeam(ctx?: LinearContext): Promise<ResolvedTeam | undefine
 
 const LIST_FLAGS = [
   "--assignee",
+  "--delegate",
   "--state",
   "--label",
   "--project",
@@ -232,6 +237,16 @@ async function listIssues(args: string[], ctx?: LinearContext): Promise<string> 
     const user = await resolveUser(assignee);
     filter["assignee"] = { id: { eq: user.id } };
     scopeParts.push(`assignee: ${user.displayName}`);
+  }
+
+  const delegate = getFlag(args, "--delegate");
+  if (delegate === "none") {
+    filter["delegate"] = { null: true };
+    scopeParts.push("delegate: none");
+  } else if (delegate) {
+    const agent = await resolveAgent(delegate);
+    filter["delegate"] = { id: { eq: agent.id } };
+    scopeParts.push(`delegate: ${agent.displayName}`);
   }
 
   const state = getFlag(args, "--state");
@@ -379,6 +394,7 @@ async function viewIssue(args: string[], ctx?: LinearContext): Promise<string> {
       identifier title description url branchName
       state { name type }
       assignee { displayName }
+      delegate { displayName }
       team { key }
       project { name }
       projectMilestone { name }
@@ -413,6 +429,7 @@ async function viewIssue(args: string[], ctx?: LinearContext): Promise<string> {
     field("title"),
     pluck("state", "name", "state"),
     custom("assignee", (i) => i.assignee?.displayName ?? "unassigned"),
+    custom("delegate", (i) => i.delegate?.displayName ?? "none"),
     priorityName(),
     pluck("team", "key", "team"),
     custom("project", (i) => i.project?.name ?? "none"),
@@ -467,6 +484,7 @@ const CREATE_FLAGS = [
   "--body",
   "--body-file",
   "--assignee",
+  "--delegate",
   "--state",
   "--label",
   "--priority",
@@ -482,6 +500,7 @@ const CREATE_FLAGS = [
 const MUTATION_ISSUE_SELECTION = `identifier title url
           state { name type }
           assignee { displayName }
+          delegate { displayName }
           labels { nodes { name } }
           project { name }
           projectMilestone { name }
@@ -493,6 +512,7 @@ type EchoAxis =
   | "title"
   | "state"
   | "assignee"
+  | "delegate"
   | "labels"
   | "project"
   | "milestone"
@@ -521,6 +541,9 @@ function mutationEchoSchema(
   if (axes.has("state")) schema.push(pluck("state", "name", "state"));
   if (axes.has("assignee")) {
     schema.push(custom("assignee", (i) => i.assignee?.displayName ?? "unassigned"));
+  }
+  if (axes.has("delegate")) {
+    schema.push(custom("delegate", (i) => i.delegate?.displayName ?? "none"));
   }
   if (axes.has("labels")) schema.push(joinArray("labels", "name", "labels"));
   if (axes.has("project")) {
@@ -601,6 +624,12 @@ async function createIssue(args: string[], ctx?: LinearContext): Promise<string>
   if (assignee) {
     input["assigneeId"] = (await resolveUser(assignee)).id;
     echoed.add("assignee");
+  }
+
+  const delegate = takeFlag(args, "--delegate");
+  if (delegate && delegate !== "none") {
+    input["delegateId"] = (await resolveAgent(delegate)).id;
+    echoed.add("delegate");
   }
 
   const state = takeFlag(args, "--state");
@@ -695,6 +724,7 @@ const UPDATE_FLAGS = [
   "--body",
   "--body-file",
   "--assignee",
+  "--delegate",
   "--state",
   "--label",
   "--priority",
@@ -735,6 +765,15 @@ async function updateIssue(args: string[], ctx?: LinearContext): Promise<string>
   } else if (assignee) {
     input["assigneeId"] = (await resolveUser(assignee)).id;
     echoed.add("assignee");
+  }
+
+  const delegate = takeFlag(args, "--delegate");
+  if (delegate === "none") {
+    input["delegateId"] = null;
+    echoed.add("delegate");
+  } else if (delegate) {
+    input["delegateId"] = (await resolveAgent(delegate)).id;
+    echoed.add("delegate");
   }
 
   const state = takeFlag(args, "--state");

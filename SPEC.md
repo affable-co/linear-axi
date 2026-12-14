@@ -40,24 +40,27 @@ Never prompt interactively.
 - Milestones: name (case-insensitive) within one project, or UUID; duplicate names
   in a project fail as ambiguous with ids inlined
 - Users: `me`, email, display name, or UUID
+- Delegates: agent (app user) name or UUID; resolves only against agents, unknown
+  names fail with the installed agents inlined
 - Relative dates: `2w`, `3d`, `1m` → ISO 8601 durations (`-P2W`) for API filters
 
 ## Command surface
 
 ```
 linear-axi                      # home: bin, description, viewer, teams, my active issues, help[]
-linear-axi issue list           # --team --assignee --state --label --project --milestone --parent --cycle
+linear-axi issue list           # --team --assignee --delegate --state --label --project --milestone --parent --cycle
                                 # --priority --query --updated-since --limit --fields --sort
                                 # --parent <id|none> (direct children; none = top-level)
                                 # --fields may include blocked_by/blocks/relates_to/duplicate_of
 linear-axi issue view <id>      # truncated body + aggregates (comments, attachments, subs,
                                 # blocked_by / blocks / relates_to / duplicate_of)
                                 # --full --comments
-linear-axi issue create         # --team --title [--body|stdin] --assignee --state --label
+linear-axi issue create         # --team --title [--body|stdin] --assignee --delegate --state --label
                                 # --priority --project --milestone --parent --estimate --due
                                 # --blocked-by --blocks --relates-to --duplicate-of
 linear-axi issue update <id>    # same axes; --label / relation flags support +add / -remove
                                 # moving projects with a milestone needs --milestone <name|none>
+                                # --delegate <agent|none> hands the issue to an agent
 linear-axi issue close <id>     # idempotent; → first completed-type state; --cancel for canceled
 linear-axi issue reopen <id>    # idempotent
 linear-axi issue comment <id>   # --body | stdin; --reply-to <comment-id>
