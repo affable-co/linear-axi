@@ -70,7 +70,6 @@ notes:
   --milestone names resolve within the issue's project (list/create: --project or the ambient project; update: the new --project, else the issue's current project).
   update refuses to move an issue that has a milestone to another project unless --milestone <name|none> says where it goes.
   On list, --parent <id> filters to direct children only (not recursive); --parent none means no parent.
-  List hides issues from retired teams unless --team or --parent <id> points at them; view/update by id still work.
   Extra --fields for list: labels, project, milestone, cycle, priority, estimate, due, created, updated, url, creator, delegate, parent, team, blocked_by, blocks, relates_to, duplicate_of.
   Unknown --label values fail with NOT_FOUND (create the label first via \`label create\`).
   --delegate hands an issue to an agent (app user) by name or UUID; people go in --assignee. Unknown agents fail with the installed agents listed.
@@ -299,7 +298,6 @@ async function listIssues(args: string[], ctx?: LinearContext): Promise<string> 
   }
 
   const parent = getFlag(args, "--parent");
-  const explicitParent = Boolean(parent && parent !== "none");
   if (parent === "none") {
     filter["parent"] = { null: true };
     scopeParts.push("parent: none");
@@ -342,13 +340,6 @@ async function listIssues(args: string[], ctx?: LinearContext): Promise<string> 
   if (updatedSince) {
     filter["updatedAt"] = { gt: toLinearDuration(updatedSince, "--updated-since") };
     scopeParts.push(`updated-since: ${updatedSince}`);
-  }
-
-  // Retired teams keep their issues but take no new work, so default lists hide
-  // them. Filtering server-side keeps retired issues from using page slots. An
-  // explicit --team or --parent <id> is a direct reference and still reaches them.
-  if (!team && !explicitParent) {
-    filter["team"] = { retiredAt: { null: true } };
   }
 
   const selections = ["identifier", "title", "state { name }", "assignee { displayName }", ...extraSelections];
