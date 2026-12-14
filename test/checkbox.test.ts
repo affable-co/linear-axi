@@ -86,9 +86,10 @@ describe("selectCheckboxes", () => {
     }
   });
 
-  it("fails on zero matches with available items inlined", () => {
+  it("fails on zero matches with available items inlined and no embedded quotes", () => {
+    expect(() => selectCheckboxes(items, { indexes: [], matches: ["deploy"] }, LIST)).not.toThrow(/"/);
     expect(() => selectCheckboxes(items, { indexes: [], matches: ["deploy"] }, LIST)).toThrow(
-      /No checkbox matches "deploy"\. Available: 1\. \[ \] Write tests/,
+      /No checkbox matches: deploy\. Available: 1\. \[ \] Write tests/,
     );
   });
 
@@ -98,7 +99,10 @@ describe("selectCheckboxes", () => {
       expect.unreachable();
     } catch (error) {
       expect(error).toMatchObject({ code: "VALIDATION_ERROR" });
-      expect(String((error as Error).message)).toContain("matches 2 checkboxes: 1. [ ] Write tests; 3. [ ] Write changelog");
+      expect(String((error as Error).message)).toBe(
+        "Ambiguous --match write: 2 checkboxes match (1. [ ] Write tests; 3. [ ] Write changelog)",
+      );
+      expect(String((error as Error).message)).not.toContain('"');
     }
   });
 

@@ -157,7 +157,7 @@ describe("checkboxCommand", () => {
       mockedGql.mockResolvedValueOnce(issueResponse() as never);
       await expect(checkboxCommand(["check", "ABC-1", "--match", "write"])).rejects.toMatchObject({
         code: "VALIDATION_ERROR",
-        message: expect.stringContaining("matches 2 checkboxes"),
+        message: expect.stringContaining("Ambiguous --match write: 2 checkboxes match"),
       });
       expect(mockedGql).toHaveBeenCalledTimes(1);
     });
@@ -165,7 +165,7 @@ describe("checkboxCommand", () => {
     it("fails on zero matches and out-of-range indexes without writing", async () => {
       mockedGql.mockResolvedValueOnce(issueResponse() as never);
       await expect(checkboxCommand(["check", "ABC-1", "--match", "deploy"])).rejects.toThrow(
-        /No checkbox matches "deploy"\. Available: 1\. \[ \] Write tests/,
+        /No checkbox matches: deploy\. Available: 1\. \[ \] Write tests/,
       );
       mockedGql.mockResolvedValueOnce(issueResponse() as never);
       await expect(checkboxCommand(["check", "ABC-1", "--index", "9"])).rejects.toThrow(/use 1-3/);
