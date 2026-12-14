@@ -1,6 +1,7 @@
 import { AxiError } from "./errors.js";
 import { gqlQuery } from "./linear.js";
 import type { LinearContext } from "./context.js";
+import { shellArg } from "./suggestions.js";
 
 /**
  * The single shared resolver for every flag that accepts a human name.
@@ -277,6 +278,63 @@ export async function resolveProjectStatus(input: string): Promise<ResolvedProje
     );
   }
   return match;
+}
+
+export interface ResolvedMilestone extends ResolvedRef {
+  targetDate: string | null;
+  sortOrder: number;
+}
+
+/** A project's milestones in Linear's display order (sortOrder ascending). */
+export async function projectMilestones(
+  project: ResolvedRef,
+): Promise<{ project: ResolvedRef; milestones: ResolvedMilestone[] }> {
+  const data = await gqlQuery<{
+    project: { id: string; name: string; projectMilestones: { nodes: ResolvedMilestone[] } } | null;
+  }>(
+    `query($id: String!) { project(id: $id) { id name projectMilestones(first: 100) { nodes { id name targetDate sortOrder } } } }`,
+    { id: project.id },
+  );
+  if (!data.project) {
+    throw new AxiError(`Project ${project.name} not found`, "NOT_FOUND", [
+      "Run `linear-axi project list` to see available projects",
+    ]);
+  }
+  const milestones = [...data.project.projectMilestones.nodes].sort((a, b) => a.sortOrder - b.sortOrder);
+  return { project: { id: data.project.id, name: data.project.name }, milestones };
+}
+
+/** Inline "Available: …" text for a bounded milestone set. */
+export function describeMilestoneOptions(project: ResolvedRef, milestones: ResolvedMilestone[]): string {
+  if (milestones.length === 0) return `Project ${project.name} has no milestones`;
+  return `Available in ${project.name}: ${milestones.map((m) => m.name).join(", ")}`;
+}
+
+/**
+ * Resolve a milestone by name (case-insensitive) within one project, or pass a
+ * UUID through. Milestone names are only unique per project, so a project is
+ * always required for name lookup; duplicate names fail rather than guess.
+ */
+export async function resolveMilestone(input: string, project: ResolvedRef): Promise<ResolvedRef> {
+  if (isUuid(input)) return { id: input, name: input };
+
+  const { project: resolvedProject, milestones } = await projectMilestones(project);
+  const matches = milestones.filter((m) => m.name.toLowerCase() === input.toLowerCase());
+  if (matches.length === 1) return { id: matches[0].id, name: matches[0].name };
+  if (matches.length > 1) {
+    throw new AxiError(
+      `Ambiguous milestone "${input}" in project ${resolvedProject.name}. Matches: ${matches
+        .map((m) => `${m.name} (${m.id}, target ${m.targetDate ?? "none"})`)
+        .join(", ")}`,
+      "VALIDATION_ERROR",
+      ["Pass the milestone's UUID to select it unambiguously"],
+    );
+  }
+  throw new AxiError(
+    `Unknown milestone "${input}". ${describeMilestoneOptions(resolvedProject, milestones)}`,
+    "NOT_FOUND",
+    [`Run \`linear-axi milestone list --project ${shellArg(resolvedProject.name)}\` to see milestones`],
+  );
 }
 
 /**

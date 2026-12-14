@@ -12,6 +12,7 @@ import {
   resolveLabel,
   resolveProject,
   resolveCycle,
+  resolveMilestone,
   normalizeIssueRef,
   clearResolverCaches,
   isUuid,
@@ -259,6 +260,58 @@ describe("resolveProject", () => {
       expect((e as AxiError).code).toBe("NOT_FOUND");
       expect((e as AxiError).suggestions.join(" ")).toContain("project list");
     }
+  });
+});
+
+describe("resolveMilestone", () => {
+  const PROJECT = { id: "p1", name: "Q3 Launch" };
+  const milestones = (nodes: { id: string; name: string; targetDate?: string | null; sortOrder?: number }[]) => ({
+    project: {
+      id: "p1",
+      name: "Q3 Launch",
+      projectMilestones: {
+        nodes: nodes.map((n, i) => ({ targetDate: null, sortOrder: i, ...n })),
+      },
+    },
+  });
+
+  it("resolves a name case-insensitively within the project", async () => {
+    mockedGql.mockResolvedValue(milestones([{ id: "m1", name: "Beta" }, { id: "m2", name: "GA" }]));
+    expect(await resolveMilestone("beta", PROJECT)).toEqual({ id: "m1", name: "Beta" });
+    expect(mockedGql.mock.calls[0][1]).toEqual({ id: "p1" });
+  });
+
+  it("passes a UUID straight through", async () => {
+    expect((await resolveMilestone(UUID, PROJECT)).id).toBe(UUID);
+    expect(mockedGql).not.toHaveBeenCalled();
+  });
+
+  it("rejects duplicate names and lists their ids and targets", async () => {
+    mockedGql.mockResolvedValue(
+      milestones([
+        { id: "m1", name: "Beta", targetDate: "2026-08-01" },
+        { id: "m2", name: "beta" },
+      ]),
+    );
+    await expect(resolveMilestone("Beta", PROJECT)).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: expect.stringMatching(/m1, target 2026-08-01.*m2, target none/),
+    });
+  });
+
+  it("throws NOT_FOUND with the project's milestones inlined", async () => {
+    mockedGql.mockResolvedValue(milestones([{ id: "m1", name: "Beta" }, { id: "m2", name: "GA" }]));
+    await expect(resolveMilestone("Alpha", PROJECT)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: expect.stringContaining("Available in Q3 Launch: Beta, GA"),
+    });
+  });
+
+  it("says when the project has no milestones", async () => {
+    mockedGql.mockResolvedValue(milestones([]));
+    await expect(resolveMilestone("Beta", PROJECT)).rejects.toMatchObject({
+      message: expect.stringContaining("Project Q3 Launch has no milestones"),
+    });
   });
 });
 

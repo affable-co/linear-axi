@@ -13,6 +13,8 @@ export interface SuggestionContext {
   /** Workflow state *type* for state-aware suggestions (e.g. started, completed). */
   state?: string;
   isEmpty?: boolean;
+  /** Project name for project-scoped entities such as milestones. */
+  project?: string;
   /** The entity identifier for substitution (e.g. ABC-123). */
   id?: string | number;
   ctx?: LinearContext;
@@ -50,7 +52,7 @@ const table: SuggestionEntry[] = [
   {
     match: (c) => c.domain === "home",
     lines: () => [
-      "Run `linear-axi <command> <subcommand>` — commands: issue, project, cycle, team, state, label, user, doc, search",
+      "Run `linear-axi <command> <subcommand>` — commands: issue, project, milestone, cycle, team, state, label, user, doc, search",
     ],
   },
 
@@ -135,11 +137,43 @@ const table: SuggestionEntry[] = [
   },
   {
     match: (c) => c.domain === "project" && c.action === "view",
-    lines: (c) => [`Run \`linear-axi issue list --project ${shellArg(c.id ?? "<name>")}\` to see its issues`],
+    lines: (c) => [
+      `Run \`linear-axi issue list --project ${shellArg(c.id ?? "<name>")}\` to see its issues`,
+      `Run \`linear-axi milestone list --project ${shellArg(c.id ?? "<name>")}\` to see its milestones`,
+    ],
   },
   {
     match: (c) => c.domain === "project" && ["create", "update"].includes(c.action),
     lines: (c) => [`Run \`linear-axi project view ${shellArg(c.id ?? "<name>")}\` to see the project`],
+  },
+
+  // Milestones (always project-scoped)
+  {
+    match: (c) => c.domain === "milestone" && c.action === "list" && !c.isEmpty,
+    lines: (c) => [
+      `Run \`linear-axi milestone view <name> --project ${shellArg(c.project ?? "<project>")}\` for progress and issue counts`,
+      `Run \`linear-axi issue list --project ${shellArg(c.project ?? "<project>")} --milestone <name>\` to see a milestone's issues`,
+    ],
+  },
+  {
+    match: (c) => c.domain === "milestone" && c.action === "list" && c.isEmpty === true,
+    lines: (c) => [
+      `Run \`linear-axi milestone create --project ${shellArg(c.project ?? "<project>")} --name "..."\` to create a milestone`,
+    ],
+  },
+  {
+    match: (c) => c.domain === "milestone" && c.action === "view",
+    lines: (c) => [
+      `Run \`linear-axi issue list --project ${shellArg(c.project ?? "<project>")} --milestone ${shellArg(c.id ?? "<name>")}\` to see its issues`,
+      `Run \`linear-axi issue update <id> --milestone ${shellArg(c.id ?? "<name>")}\` to assign an issue in the same project`,
+    ],
+  },
+  {
+    match: (c) => c.domain === "milestone" && ["create", "update"].includes(c.action),
+    lines: (c) => [
+      `Run \`linear-axi milestone view ${shellArg(c.id ?? "<name>")} --project ${shellArg(c.project ?? "<project>")}\` to see the milestone`,
+      `Run \`linear-axi issue update <id> --milestone ${shellArg(c.id ?? "<name>")}\` to assign an issue in the same project`,
+    ],
   },
 
   // Cycles

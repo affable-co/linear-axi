@@ -18,6 +18,8 @@ vi.mock("../../src/resolve.js", async (importOriginal) => {
     resolveLabel: vi.fn(),
     resolveProject: vi.fn(),
     resolveCycle: vi.fn(),
+    resolveMilestone: vi.fn(),
+    projectMilestones: vi.fn(),
   };
 });
 
@@ -34,6 +36,8 @@ import {
   resolveLabel,
   resolveProject,
   resolveCycle,
+  resolveMilestone,
+  projectMilestones,
 } from "../../src/resolve.js";
 import { issueCommand, ISSUE_HELP } from "../../src/commands/issue.js";
 import { AxiError } from "../../src/errors.js";
@@ -46,6 +50,8 @@ const mockedResolveState = vi.mocked(resolveState);
 const mockedResolveLabel = vi.mocked(resolveLabel);
 const mockedResolveProject = vi.mocked(resolveProject);
 const mockedResolveCycle = vi.mocked(resolveCycle);
+const mockedResolveMilestone = vi.mocked(resolveMilestone);
+const mockedProjectMilestones = vi.mocked(projectMilestones);
 const mockedExecFile = vi.mocked(execFile);
 
 const TEAM = { id: "team-uuid", key: "ENG", name: "Engineering" };
@@ -57,6 +63,8 @@ interface CoreOverrides {
   stateName?: string;
   assignee?: { id: string; displayName: string } | null;
   branchName?: string;
+  project?: { id: string; name: string } | null;
+  projectMilestone?: { id: string; name: string } | null;
 }
 
 function coreResponse(o: CoreOverrides = {}) {
@@ -70,6 +78,8 @@ function coreResponse(o: CoreOverrides = {}) {
       state: { id: "st-1", name: o.stateName ?? "Todo", type: o.stateType ?? "unstarted" },
       assignee: o.assignee === undefined ? null : o.assignee,
       team: { id: TEAM.id, key: TEAM.key, name: TEAM.name },
+      project: o.project ?? null,
+      projectMilestone: o.projectMilestone ?? null,
     },
   };
 }
@@ -784,5 +794,221 @@ describe("issue start", () => {
       message: expect.stringContaining("Issue was started"),
     });
     expect(mockedGql).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("issue milestones", () => {
+  const SHIP = { id: "p-ship", name: "Ship" };
+  const NEXT = { id: "p-next", name: "Next" };
+  const mutationResponse = {
+    issueUpdate: {
+      success: true,
+      issue: {
+        identifier: "ENG-1",
+        state: { name: "Todo", type: "unstarted" },
+        project: { name: "Next" },
+        projectMilestone: { name: "Beta" },
+      },
+    },
+  };
+  const inputOf = (call: number) =>
+    (mockedGql.mock.calls[call][1] as { input: Record<string, unknown> }).input;
+
+  beforeEach(() => {
+    mockedResolveMilestone.mockResolvedValue({ id: "ms-beta", name: "Beta" });
+  });
+
+  it("list filters by a milestone resolved within the project", async () => {
+    mockedResolveProject.mockResolvedValue(SHIP);
+    mockedGql.mockResolvedValue({ issues: { nodes: [], pageInfo: { hasNextPage: false } } });
+
+    const out = await issueCommand(["list", "--project", "Ship", "--milestone", "Beta"], teamCtx);
+
+    expect(mockedResolveMilestone).toHaveBeenCalledWith("Beta", SHIP);
+    expect((mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> }).filter).toMatchObject({
+      project: { id: { eq: "p-ship" } },
+      projectMilestone: { id: { eq: "ms-beta" } },
+    });
+    expect(out).toContain("milestone: Beta");
+  });
+
+  it("list --milestone none filters to issues without a milestone", async () => {
+    mockedGql.mockResolvedValue({ issues: { nodes: [], pageInfo: { hasNextPage: false } } });
+    await issueCommand(["list", "--milestone", "none"], teamCtx);
+    expect((mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> }).filter).toMatchObject({
+      projectMilestone: { null: true },
+    });
+  });
+
+  it("list rejects a milestone name without a project", async () => {
+    await expect(issueCommand(["list", "--milestone", "Beta"], teamCtx)).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: expect.stringContaining("needs a project"),
+    });
+    expect(mockedGql).not.toHaveBeenCalled();
+  });
+
+  it("list exposes milestone as an extra field", async () => {
+    mockedGql.mockResolvedValue({ issues: { nodes: [], pageInfo: { hasNextPage: false } } });
+    await issueCommand(["list", "--fields", "milestone"], teamCtx);
+    expect(mockedGql.mock.calls[0][0]).toContain("projectMilestone { name }");
+  });
+
+  it("create sets the milestone within the project and echoes it", async () => {
+    mockedResolveProject.mockResolvedValue(SHIP);
+    mockedGql.mockResolvedValue({
+      issueCreate: {
+        success: true,
+        issue: {
+          identifier: "ENG-9",
+          title: "New",
+          url: "u",
+          state: { name: "Todo", type: "unstarted" },
+          project: { name: "Ship" },
+          projectMilestone: { name: "Beta" },
+        },
+      },
+    });
+
+    const out = await issueCommand(
+      ["create", "--title", "New", "--project", "Ship", "--milestone", "Beta"],
+      teamCtx,
+    );
+
+    expect(mockedResolveMilestone).toHaveBeenCalledWith("Beta", SHIP);
+    expect(inputOf(0)).toMatchObject({ projectId: "p-ship", projectMilestoneId: "ms-beta" });
+    expect(out).toContain("milestone: Beta");
+  });
+
+  it("create rejects --milestone without a project before mutating", async () => {
+    await expect(
+      issueCommand(["create", "--title", "New", "--milestone", "Beta"], teamCtx),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(mockedGql).not.toHaveBeenCalled();
+  });
+
+  it("update resolves the milestone within the issue's current project", async () => {
+    mockedGql
+      .mockResolvedValueOnce(coreResponse({ project: SHIP }))
+      .mockResolvedValueOnce(mutationResponse);
+
+    const out = await issueCommand(["update", "ENG-1", "--milestone", "Beta"], teamCtx);
+
+    expect(mockedResolveMilestone).toHaveBeenCalledWith("Beta", SHIP);
+    expect(inputOf(1)).toEqual({ projectMilestoneId: "ms-beta" });
+    expect(out).toContain("milestone: Beta");
+    expect(out).toContain("project:");
+  });
+
+  it("update clears the milestone with --milestone none", async () => {
+    mockedGql
+      .mockResolvedValueOnce(coreResponse({ project: SHIP, projectMilestone: { id: "ms-old", name: "Alpha" } }))
+      .mockResolvedValueOnce(mutationResponse);
+
+    await issueCommand(["update", "ENG-1", "--milestone", "none"], teamCtx);
+
+    expect(inputOf(1)).toEqual({ projectMilestoneId: null });
+    expect(mockedResolveMilestone).not.toHaveBeenCalled();
+  });
+
+  it("update rejects --milestone for an issue with no project", async () => {
+    mockedGql.mockResolvedValueOnce(coreResponse());
+    await expect(issueCommand(["update", "ENG-1", "--milestone", "Beta"], teamCtx)).rejects.toMatchObject({
+      message: expect.stringContaining("is not in one"),
+    });
+    expect(mockedGql).toHaveBeenCalledTimes(1);
+  });
+
+  it("update refuses to move an issue with a milestone without explicit direction", async () => {
+    mockedResolveProject.mockResolvedValue(NEXT);
+    mockedProjectMilestones.mockResolvedValue({
+      project: NEXT,
+      milestones: [{ id: "ms-beta", name: "Beta", targetDate: null, sortOrder: 1 }],
+    });
+    mockedGql.mockResolvedValueOnce(
+      coreResponse({ project: SHIP, projectMilestone: { id: "ms-old", name: "Alpha" } }),
+    );
+
+    await expect(issueCommand(["update", "ENG-1", "--project", "Next"], teamCtx)).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      message: expect.stringMatching(/milestone "Alpha" of project Ship.*Available in Next: Beta/),
+    });
+    // Only the core read ran — nothing was mutated.
+    expect(mockedGql).toHaveBeenCalledTimes(1);
+  });
+
+  it("update moves projects with a destination milestone resolved in the new project", async () => {
+    mockedResolveProject.mockResolvedValue(NEXT);
+    mockedGql
+      .mockResolvedValueOnce(coreResponse({ project: SHIP, projectMilestone: { id: "ms-old", name: "Alpha" } }))
+      .mockResolvedValueOnce(mutationResponse);
+
+    const out = await issueCommand(["update", "ENG-1", "--project", "Next", "--milestone", "Beta"], teamCtx);
+
+    expect(mockedResolveMilestone).toHaveBeenCalledWith("Beta", NEXT);
+    expect(inputOf(1)).toEqual({ projectId: "p-next", projectMilestoneId: "ms-beta" });
+    expect(out).toContain("project: Next");
+    expect(out).toContain("milestone: Beta");
+  });
+
+  it("update moves projects and clears the milestone with --milestone none", async () => {
+    mockedResolveProject.mockResolvedValue(NEXT);
+    mockedGql
+      .mockResolvedValueOnce(coreResponse({ project: SHIP, projectMilestone: { id: "ms-old", name: "Alpha" } }))
+      .mockResolvedValueOnce(mutationResponse);
+
+    await issueCommand(["update", "ENG-1", "--project", "Next", "--milestone", "none"], teamCtx);
+
+    expect(inputOf(1)).toEqual({ projectId: "p-next", projectMilestoneId: null });
+  });
+
+  it("update allows a project move when the issue has no milestone and echoes the milestone", async () => {
+    mockedResolveProject.mockResolvedValue(NEXT);
+    mockedGql
+      .mockResolvedValueOnce(coreResponse({ project: SHIP }))
+      .mockResolvedValueOnce({
+        issueUpdate: {
+          success: true,
+          issue: { identifier: "ENG-1", project: { name: "Next" }, projectMilestone: null },
+        },
+      });
+
+    const out = await issueCommand(["update", "ENG-1", "--project", "Next"], teamCtx);
+
+    expect(inputOf(1)).toEqual({ projectId: "p-next" });
+    expect(out).toContain("milestone: none");
+  });
+
+  it("view shows the issue's milestone", async () => {
+    mockedGql.mockResolvedValue({
+      issue: {
+        identifier: "ENG-1",
+        title: "Fix login",
+        description: "",
+        url: "u",
+        branchName: "b",
+        state: { name: "Todo", type: "unstarted" },
+        assignee: null,
+        team: { key: "ENG" },
+        project: { name: "Ship" },
+        projectMilestone: { name: "Beta" },
+        cycle: null,
+        labels: { nodes: [] },
+        parent: null,
+        children: { nodes: [] },
+        relations: { nodes: [] },
+        inverseRelations: { nodes: [] },
+        comments: { nodes: [] },
+        attachments: { nodes: [] },
+        priority: 0,
+        estimate: null,
+        dueDate: null,
+        updatedAt: "2026-07-01T00:00:00.000Z",
+      },
+    });
+
+    const out = await issueCommand(["view", "ENG-1"], teamCtx);
+    expect(mockedGql.mock.calls[0][0]).toContain("projectMilestone { name }");
+    expect(out).toContain("milestone: Beta");
   });
 });

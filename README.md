@@ -32,7 +32,7 @@ my_issues[3]{id,title,state,team}:
   OPS-12,Rotate deploy keys,Todo,OPS
 help[2]:
   Run `linear-axi issue view <id>` to view details
-  Run `linear-axi <command> <subcommand>` — commands: issue, project, cycle, team, state, label, user, doc, search
+  Run `linear-axi <command> <subcommand>` — commands: issue, project, milestone, cycle, team, state, label, user, doc, search
 ```
 
 - **Content first** — running with no arguments shows your live workspace state, not a manual.
@@ -54,7 +54,8 @@ help[2]:
 linear-axi                      dashboard: workspace, you, your active issues
 linear-axi issue                list, view, create, update, close, reopen,
                                 comment, comments, start, branch
-linear-axi project              list, view, create, update — progress inline
+linear-axi project              list, view, create, update — progress and milestones inline
+linear-axi milestone            list, view, create, update — scoped to a project
 linear-axi cycle                list, view (current | next | previous | n)
 linear-axi team                 list, view (states + labels + members inline)
 linear-axi state                list --team <key>
@@ -71,7 +72,8 @@ Run `linear-axi <command> --help` for flags and examples. `--team <key|name>` is
 command; without it the team comes from `LINEAR_TEAM`, a `.linear.toml` `team_id`, or the
 current git branch. List/create `--project` falls back to `LINEAR_PROJECT` or `.linear.toml`
 `project_id`. On list, `--project none` means no project; `--project any` ignores the ambient
-default.
+default. Issue `--milestone` names resolve within the issue's project, and moving an issue that has
+a milestone to another project requires `--milestone <name>` or `--milestone none`.
 
 Example repo config:
 
