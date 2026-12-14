@@ -76,6 +76,39 @@ describe("teamCommand", () => {
       expect(mockedGql).toHaveBeenCalledWith(expect.any(String), { first: 5 });
     });
 
+    it("hides retired teams without spending page slots on them", async () => {
+      const fixture = [
+        { key: "OLD", name: "Old team", retiredAt: "2026-06-01T00:00:00.000Z" },
+        { key: "ENG", name: "Engineering", retiredAt: null },
+        { key: "ARC", name: "Archive", retiredAt: "2026-01-01T00:00:00.000Z" },
+        { key: "DES", name: "Design", retiredAt: null },
+        { key: "OPS", name: "Operations", retiredAt: null },
+      ];
+      // A stand-in for Linear's teams connection: honours the retiredAt filter, then the page size.
+      mockedGql.mockImplementation((async (query: string, vars: Record<string, unknown>) => {
+        const first = (vars as { first: number }).first;
+        const excludeRetired = /filter:\s*\{\s*retiredAt:\s*\{\s*null:\s*true\s*\}\s*\}/.test(query);
+        const rows = fixture.filter((t) => !excludeRetired || !t.retiredAt);
+        return {
+          teams: {
+            nodes: rows.slice(0, first).map(({ key, name }) => ({ key, name })),
+            pageInfo: { hasNextPage: rows.length > first },
+          },
+        };
+      }) as never);
+
+      const firstPage = await teamCommand(["list", "--limit", "2"]);
+      expect(firstPage).toContain("count: 2 (more available)");
+      expect(firstPage).toContain("ENG,Engineering");
+      expect(firstPage).toContain("DES,Design");
+      expect(firstPage).not.toContain("OLD");
+      expect(firstPage).not.toContain("ARC");
+
+      const full = await teamCommand(["list", "--limit", "3"]);
+      expect(full).toContain("OPS,Operations");
+      expect(full).not.toContain("more available");
+    });
+
     it("shows explicit empty state", async () => {
       mockedGql.mockResolvedValue({ teams: { nodes: [], pageInfo: { hasNextPage: false } } });
       const out = await teamCommand(["list"]);

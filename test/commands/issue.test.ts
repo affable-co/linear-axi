@@ -329,6 +329,90 @@ describe("issue list", () => {
     expect(result).toContain("issue list --limit");
   });
 
+  describe("retired teams", () => {
+    const ACTIVE = { id: TEAM.id, retiredAt: null };
+    const RETIRED = { id: "old-uuid", retiredAt: "2026-06-01T00:00:00.000Z" };
+    // Newest first, so retired issues interleave with active ones across every page boundary.
+    const fixture = [
+      { identifier: "OLD-3", team: RETIRED },
+      { identifier: "ENG-3", team: ACTIVE },
+      { identifier: "OLD-2", team: RETIRED },
+      { identifier: "ENG-2", team: ACTIVE },
+      { identifier: "OLD-1", team: RETIRED },
+      { identifier: "ENG-1", team: ACTIVE },
+    ];
+
+    // A stand-in for Linear's issues connection: applies the team filter, then the page size.
+    function serveIssues() {
+      mockedGql.mockImplementation((async (_query: string, vars: Record<string, unknown>) => {
+        const { filter, first } = vars as {
+          filter: { team?: { id?: { eq: string }; retiredAt?: { null: boolean } } };
+          first: number;
+        };
+        const rows = fixture.filter(({ team }) => {
+          if (filter.team?.id && team.id !== filter.team.id.eq) return false;
+          if (filter.team?.retiredAt?.null && team.retiredAt) return false;
+          return true;
+        });
+        return issuesResponse(
+          rows.slice(0, first).map((r) => ({ identifier: r.identifier, title: "T", state: { name: "Todo" }, assignee: null })),
+          rows.length > first,
+        );
+      }) as never);
+    }
+
+    it("hides retired-team issues from an unscoped list without spending page slots on them", async () => {
+      serveIssues();
+      const firstPage = await issueCommand(["list", "--limit", "2"]);
+      const vars = mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> };
+      expect(vars.filter.team).toEqual({ retiredAt: { null: true } });
+      expect(firstPage).toContain("count: 2 (more available)");
+      expect(firstPage).toContain("ENG-3");
+      expect(firstPage).toContain("ENG-2");
+      expect(firstPage).not.toContain("OLD-");
+
+      const full = await issueCommand(["list", "--limit", "3"]);
+      expect(full).toContain("ENG-1");
+      expect(full).not.toContain("OLD-");
+      expect(full).not.toContain("more available");
+    });
+
+    it("keeps other filters alongside the retired-team exclusion", async () => {
+      serveIssues();
+      await issueCommand(["list", "--priority", "high"]);
+      const vars = mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> };
+      expect(vars.filter).toEqual({ team: { retiredAt: { null: true } }, priority: { eq: 2 } });
+    });
+
+    it("still lists a retired team's issues when --team names it", async () => {
+      mockedResolveTeam.mockResolvedValue({ id: RETIRED.id, key: "OLD", name: "Old team" });
+      serveIssues();
+      const out = await issueCommand(["list"], { team: { team: "OLD", source: "flag" } });
+      const vars = mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> };
+      expect(vars.filter.team).toEqual({ id: { eq: RETIRED.id } });
+      expect(out).toContain("OLD-3");
+      expect(out).toContain("OLD-1");
+      expect(out).not.toContain("ENG-");
+    });
+
+    it("does not hide children when --parent names an issue", async () => {
+      mockedGql
+        .mockResolvedValueOnce(coreResponse({ identifier: "OLD-1" }))
+        .mockResolvedValueOnce(issuesResponse([oneIssue]));
+      await issueCommand(["list", "--parent", "OLD-1"]);
+      const vars = mockedGql.mock.calls[1][1] as { filter: Record<string, unknown> };
+      expect(vars.filter.team).toBeUndefined();
+      expect(vars.filter.parent).toEqual({ id: { eq: "issue-node-id" } });
+    });
+
+    it("still excludes retired teams for --parent none", async () => {
+      mockedGql.mockResolvedValue(issuesResponse([oneIssue]));
+      await issueCommand(["list", "--parent", "none"]);
+      const vars = mockedGql.mock.calls[0][1] as { filter: Record<string, unknown> };
+      expect(vars.filter.team).toEqual({ retiredAt: { null: true } });
+    });
+  });
+
   it("threads --fields selections into the query and the rendered rows", async () => {
     mockedGql.mockResolvedValue(
       issuesResponse([

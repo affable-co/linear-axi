@@ -59,19 +59,23 @@ export async function resolveTeam(input: string): Promise<ResolvedTeam> {
     return data.team;
   }
 
-  const data = await gqlQuery<{ teams: { nodes: ResolvedTeam[] } }>(
-    `query { teams(first: 100) { nodes { id key name } } }`,
+  // Retired teams still resolve: an explicit reference must keep working. They
+  // are only left out of the "Available" hint, which lists teams to pick from.
+  const data = await gqlQuery<{ teams: { nodes: (ResolvedTeam & { retiredAt: string | null })[] } }>(
+    `query { teams(first: 100) { nodes { id key name retiredAt } } }`,
   );
   const teams = data.teams.nodes;
-  const match =
+  const found =
     teams.find((t) => t.key.toLowerCase() === input.toLowerCase()) ??
     teams.find((t) => t.name.toLowerCase() === input.toLowerCase());
-  if (!match) {
+  if (!found) {
+    const active = teams.filter((t) => !t.retiredAt);
     throw new AxiError(
-      `Unknown team: ${input}. Available: ${teams.map((t) => t.key).join(", ")}`,
+      `Unknown team: ${input}. Available: ${active.map((t) => t.key).join(", ")}`,
       "NOT_FOUND",
     );
   }
+  const match: ResolvedTeam = { id: found.id, key: found.key, name: found.name };
   teamCache.set(input.toLowerCase(), match);
   return match;
 }

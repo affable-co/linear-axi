@@ -25,6 +25,7 @@ subcommands[2]:
   list, view <key|name|uuid>
 list flags{2}: --limit <n> (default 50), --fields <a,b,c> (list only)
 list extra fields: description, cycles, private, created
+list hides retired teams; view and --team still accept them
 view: one call returns states, labels, members, and the active cycle — every valid --state and --label value for the team
 examples:
   linear-axi team list
@@ -61,7 +62,7 @@ async function listTeams(args: string[], ctx?: LinearContext): Promise<string> {
     teams: { nodes: Record<string, unknown>[]; pageInfo: { hasNextPage: boolean } };
   }>(
     `query($first: Int!) {
-      teams(first: $first) {
+      teams(first: $first, filter: { retiredAt: { null: true } }) {
         nodes { ${[...new Set(selections)].join(" ")} }
         pageInfo { hasNextPage }
       }
