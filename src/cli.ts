@@ -6,6 +6,7 @@ import { AxiError } from "./errors.js";
 import { resolveContext, type LinearContext } from "./context.js";
 import { homeCommand } from "./commands/home.js";
 import { issueCommand, ISSUE_HELP } from "./commands/issue.js";
+import { checkboxCommand, CHECKBOX_HELP } from "./commands/checkbox.js";
 import { projectCommand, PROJECT_HELP } from "./commands/project.js";
 import { milestoneCommand, MILESTONE_HELP } from "./commands/milestone.js";
 import { cycleCommand, CYCLE_HELP } from "./commands/cycle.js";
@@ -31,8 +32,8 @@ type MainOptions = {
 };
 
 export const TOP_HELP = `usage: linear-axi [command] [args] [flags]
-commands[15]:
-  (none)=dashboard, issue, project, milestone, cycle, team, state, label, user, doc, search, api, auth, setup
+commands[16]:
+  (none)=dashboard, issue, checkbox, project, milestone, cycle, team, state, label, user, doc, search, api, auth, setup
 flags[3]:
   --team <key|name> (after command; else LINEAR_TEAM env, .linear.toml team_id, or git branch), --help, -v/-V/--version
 examples:
@@ -40,6 +41,7 @@ examples:
   linear-axi issue list --state started
   linear-axi issue view ABC-123
   linear-axi issue create --team ENG --title "Fix login bug"
+  linear-axi checkbox check ABC-123 --match "write tests"
   linear-axi search "login bug"
   linear-axi auth status
   linear-axi setup hooks
@@ -47,6 +49,7 @@ examples:
 
 const COMMAND_HELP: Record<string, string> = {
   issue: ISSUE_HELP,
+  checkbox: CHECKBOX_HELP,
   project: PROJECT_HELP,
   milestone: MILESTONE_HELP,
   cycle: CYCLE_HELP,
@@ -65,6 +68,7 @@ type CommandFn = (args: string[], ctx?: LinearContext) => Promise<string>;
 
 const COMMANDS: Record<string, CommandFn> = {
   issue: withTeamContext(issueCommand),
+  checkbox: withTeamContext(checkboxCommand),
   project: withTeamContext(projectCommand),
   milestone: withTeamContext(milestoneCommand),
   cycle: withTeamContext(cycleCommand),

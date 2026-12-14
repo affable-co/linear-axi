@@ -54,6 +54,7 @@ help[2]:
 linear-axi                      dashboard: workspace, you, your active issues
 linear-axi issue                list, view, create, update, close, reopen,
                                 comment, comments, start, branch
+linear-axi checkbox             list, check, uncheck — task-list items in descriptions and comments
 linear-axi project              list, view, create, update — progress and milestones inline
 linear-axi milestone            list, view, create, update — scoped to a project
 linear-axi cycle                list, view (current | next | previous | n)

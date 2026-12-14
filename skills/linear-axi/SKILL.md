@@ -1,6 +1,6 @@
 ---
 name: linear-axi
-description: "Operate Linear through the linear-axi CLI - issues, projects, milestones, cycles, teams, workflow states, labels, users, documents, search, authentication checks, and raw GraphQL access. Use whenever a task touches Linear: listing, filing, or updating issues, commenting, moving issues through workflow states, starting work on an issue (git branch), checking cycles or project progress, or searching the workspace."
+description: "Operate Linear through the linear-axi CLI - issues, projects, milestones, cycles, teams, workflow states, labels, users, documents, search, authentication checks, and raw GraphQL access. Use whenever a task touches Linear: listing, filing, or updating issues, commenting, checking off acceptance-criteria checkboxes, moving issues through workflow states, starting work on an issue (git branch), checking cycles or project progress, or searching the workspace."
 ---
 
 # linear-axi
@@ -24,13 +24,14 @@ linear-axi requires a Linear API key in the `LINEAR_API_KEY` environment variabl
 8. Filter lists tightly (`--state`, `--assignee me`, `--label`, `--parent <id|none>`, `--updated-since 2w`) - narrow queries cost fewer tokens than wide ones.
 9. To find startable children of a spec, use one list call: `issue list --parent ABC-1 --state unstarted --fields blocked_by` (direct children only). Do not `issue view` the parent then view each child. `--parent none` lists top-level issues (no parent).
 10. Set issue relations with dedicated flags on create/update — never via the `api` escape hatch: `issue create --title "..." --blocked-by ABC-1`, `issue update ABC-2 --blocks +ABC-3`. Flags: `--blocked-by`, `--blocks`, `--relates-to`, `--duplicate-of` (repeatable). On update, `+id`/`id` adds and `-id` removes (same grammar as `--label`).
-11. Every response ends with contextual next-step hints under `help:` - follow them.
+11. To tick acceptance criteria or other checkboxes, never rewrite the whole description or comment: run `checkbox list ABC-123` (or a comment id) to see 1-based indexes, then `checkbox check ABC-123 --index 2 --index 3` or `checkbox uncheck ABC-123 --match "write tests"`. Selectors repeat and mix; all changes land in one write.
+12. Every response ends with contextual next-step hints under `help:` - follow them.
 
 ## Commands
 
 ```
-commands[15]:
-  (none)=dashboard, issue, project, milestone, cycle, team, state, label, user, doc, search, api, auth, setup
+commands[16]:
+  (none)=dashboard, issue, checkbox, project, milestone, cycle, team, state, label, user, doc, search, api, auth, setup
 ```
 
 Installed copies also inherit the SDK built-in `update` command.

@@ -52,7 +52,7 @@ const table: SuggestionEntry[] = [
   {
     match: (c) => c.domain === "home",
     lines: () => [
-      "Run `linear-axi <command> <subcommand>` — commands: issue, project, milestone, cycle, team, state, label, user, doc, search",
+      "Run `linear-axi <command> <subcommand>` — commands: issue, checkbox, project, milestone, cycle, team, state, label, user, doc, search",
     ],
   },
 
@@ -80,6 +80,7 @@ const table: SuggestionEntry[] = [
       `Run \`linear-axi issue update ${shellArg(c.id ?? "<id>")} --state <state>\` to change state`,
       `Run \`linear-axi issue start ${shellArg(c.id ?? "<id>")}\` to assign yourself and create the git branch`,
       `Run \`linear-axi issue close ${shellArg(c.id ?? "<id>")}\` to close`,
+      `Run \`linear-axi checkbox list ${shellArg(c.id ?? "<id>")}\` to check off description checkboxes`,
     ],
   },
   // Issue view — completed/canceled
@@ -113,7 +114,21 @@ const table: SuggestionEntry[] = [
     lines: (c) => [
       `Run \`linear-axi issue comment ${shellArg(c.id ?? "<id>")} --body "..."\` to comment`,
       `Run \`linear-axi issue comment ${shellArg(c.id ?? "<id>")} --body "..." --reply-to <comment-id>\` to reply in a thread`,
+      "Run `linear-axi checkbox list <comment-id>` to check off a comment's checkboxes",
     ],
+  },
+
+  // Checkboxes (issue descriptions and comments)
+  {
+    match: (c) => c.domain === "checkbox" && c.action === "list" && !c.isEmpty,
+    lines: (c) => [
+      `Run \`linear-axi checkbox check ${shellArg(c.id ?? "<id>")} --index <n>\` to check items (repeatable)`,
+      `Run \`linear-axi checkbox uncheck ${shellArg(c.id ?? "<id>")} --match "..."\` to uncheck by text`,
+    ],
+  },
+  {
+    match: (c) => c.domain === "checkbox" && ["check", "uncheck"].includes(c.action),
+    lines: (c) => [`Run \`linear-axi checkbox list ${shellArg(c.id ?? "<id>")}\` to see all checkboxes`],
   },
   {
     match: (c) => c.domain === "issue" && c.action === "start",
