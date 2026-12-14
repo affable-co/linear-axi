@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { TOP_HELP } from "../src/cli.js";
 import { ISSUE_HELP } from "../src/commands/issue.js";
+import { CHECKBOX_HELP } from "../src/commands/checkbox.js";
 import { PROJECT_HELP } from "../src/commands/project.js";
 import { MILESTONE_HELP } from "../src/commands/milestone.js";
 import { CYCLE_HELP } from "../src/commands/cycle.js";
@@ -35,6 +36,7 @@ function assertHelpHasExamples(name: string, help: string) {
 describe("Help output includes examples for every command family", () => {
   assertHelpHasExamples("TOP_HELP", TOP_HELP);
   assertHelpHasExamples("ISSUE_HELP", ISSUE_HELP);
+  assertHelpHasExamples("CHECKBOX_HELP", CHECKBOX_HELP);
   assertHelpHasExamples("PROJECT_HELP", PROJECT_HELP);
   assertHelpHasExamples("MILESTONE_HELP", MILESTONE_HELP);
   assertHelpHasExamples("CYCLE_HELP", CYCLE_HELP);

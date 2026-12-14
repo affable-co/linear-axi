@@ -65,6 +65,7 @@ linear-axi issue comments <id>  # threaded list
 linear-axi issue start <id>     # assign me + move to started + create/checkout git branch (branchName)
 linear-axi issue branch <id>    # print branch name only
 linear-axi search <text>        # full-text issue search
+linear-axi checkbox list|check|uncheck <issue-or-comment>  # --index <n> / --match <text>, repeatable; one write
 linear-axi project list|view    # progress aggregate inline: "12/30 done, 5 in progress"
 linear-axi project create|update
 linear-axi milestone list|view  # --project (or ambient); status, progress, target, issue counts
